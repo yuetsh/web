@@ -1,5 +1,8 @@
 <template>
-  <router-link class="card" :to="{ name: 'game', params: { display: game.display } }">
+  <router-link
+    :class="['card', frame && `coin-frame coin-frame-${frame}`]"
+    :to="{ name: 'game', params: { display: game.display } }"
+  >
     <div class="cover">
       <img v-if="game.cover" :src="game.cover" :alt="game.title" loading="lazy" />
       <div v-else class="no-cover">
@@ -11,7 +14,7 @@
     <div class="body">
       <div class="title">{{ game.title }}</div>
       <div class="meta">
-        <span class="author">{{ game.author }}</span>
+        <UserName class="author" :name="game.author" :user-style="game.author_style" no-title />
         <span v-if="game.latest_version" class="ver">v{{ game.latest_version }}</span>
       </div>
       <div class="stats">
@@ -34,28 +37,36 @@
 
 <script setup lang="ts">
 import { Icon } from "../../icons"
+import { computed } from "vue"
 import { useGameTags } from "../../composables/useGameTags"
 import type { GameCard } from "../../utils/type"
+import UserName from "./UserName.vue"
 
 // 大厅和“我的游戏”里的一张游戏卡片；rank 是榜单名次，extra 替换右下角的游玩人数（榜单显示新增玩家）
-defineProps<{ game: GameCard; rank?: number; extra?: string }>()
+const props = defineProps<{ game: GameCard; rank?: number; extra?: string }>()
 const { label } = useGameTags()
+// 作者用金币换的封面边框
+const frame = computed(() => props.game.author_style?.frame ?? null)
 </script>
 
 <style scoped>
 .card {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--wp-line);
-  border-radius: 10px;
-  background: var(--wp-surface);
   color: var(--wp-ink);
   text-decoration: none;
   overflow: hidden;
   transition: border-color 0.15s;
 }
 
-.card:hover {
+/* 金币换的边框见 styles/coin-frames.css */
+.card:not(.coin-frame) {
+  border: 1px solid var(--wp-line);
+  border-radius: 10px;
+  background: var(--wp-surface);
+}
+
+.card:not(.coin-frame):hover {
   border-color: var(--wp-brand);
 }
 

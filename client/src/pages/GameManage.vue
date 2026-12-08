@@ -2,7 +2,7 @@
   <div class="game-manage">
     <header class="head">
       <h2>游戏管理</h2>
-      <p class="sub">处理同学的举报、被下架和申请重新上架的游戏；下架、恢复、删留言都会记进操作记录</p>
+      <p class="sub">处理同学的举报、被下架和申请重新上架的游戏，看学生的金币；下架、恢复、删留言都会记进操作记录</p>
     </header>
 
     <n-tabs v-model:value="tab" type="line" animated @update:value="loadTab">
@@ -26,6 +26,10 @@
 
       <n-tab-pane name="takedowns" :tab="`已下架${summary.appeals ? `（${summary.appeals} 个申请）` : ''}`">
         <n-data-table :columns="takedownColumns" :data="takedowns" :loading="loading" :bordered="false" size="small" />
+      </n-tab-pane>
+
+      <n-tab-pane name="coins" tab="金币" display-directive="show:lazy">
+        <CoinAdmin />
       </n-tab-pane>
 
       <n-tab-pane name="log" tab="操作记录">
@@ -70,6 +74,7 @@ import { h, onMounted, reactive, ref } from "vue"
 import { RouterLink } from "vue-router"
 import { NButton, NFlex, useMessage, type DataTableColumns } from "naive-ui"
 import { Game } from "../api"
+import CoinAdmin from "../components/game/CoinAdmin.vue"
 import { gameSummary, refreshGameSummary } from "../store/gameSummary"
 import { parseTime } from "../utils/helper"
 import type { GameLogItem, GameReport, GameTakedown } from "../utils/type"
@@ -88,7 +93,7 @@ const PAGE_SIZE = 20
 
 const message = useMessage()
 const summary = gameSummary
-const tab = ref<"reports" | "takedowns" | "log">("reports")
+const tab = ref<"reports" | "takedowns" | "coins" | "log">("reports")
 const loading = ref(false)
 
 const gameLink = (display: number | null, title: string) =>
@@ -246,7 +251,7 @@ const logColumns: DataTableColumns<GameLogItem> = [
 function loadTab(name: string) {
   if (name === "reports") loadReports(1)
   else if (name === "takedowns") loadTakedowns()
-  else loadLog(1)
+  else if (name === "log") loadLog(1)
 }
 
 onMounted(() => {

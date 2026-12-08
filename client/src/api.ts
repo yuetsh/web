@@ -38,6 +38,11 @@ import type {
   GameTakedown,
   GameWorkspace,
   MyGame,
+  CoinLedgerItem,
+  CoinSlot,
+  CoinUser,
+  CoinsMe,
+  UserStyle,
 } from "./utils/type"
 import { BASE_URL } from "./utils/const"
 import {
@@ -783,5 +788,44 @@ export const Game = {
 
   async log(params: { page?: number; page_size?: number }): Promise<{ items: GameLogItem[]; count: number }> {
     return (await http.get("/game/admin/log", { params })).data
+  },
+}
+
+// 金币（后端 server/src/routes/coins.ts）
+export const Coins = {
+  async me(): Promise<CoinsMe> {
+    return (await http.get("/coins/me")).data
+  },
+
+  async ledger(params: { page?: number; page_size?: number }): Promise<{ items: CoinLedgerItem[]; count: number }> {
+    return (await http.get("/coins/me/ledger", { params })).data
+  },
+
+  async buy(item: string): Promise<{ balance: number; wearing: CoinsMe["wearing"]; style: UserStyle | null }> {
+    return (await http.post("/coins/buy", { item })).data
+  },
+
+  async wear(slot: CoinSlot, item: string | null): Promise<{ wearing: CoinsMe["wearing"]; style: UserStyle | null }> {
+    return (await http.put("/coins/wear", { slot, item })).data
+  },
+
+  async users(params: {
+    classname?: string
+    search?: string
+    page?: number
+    page_size?: number
+  }): Promise<{ items: CoinUser[]; count: number }> {
+    return (await http.get("/coins/users", { params })).data
+  },
+
+  async userLedger(
+    id: number,
+    params: { page?: number; page_size?: number },
+  ): Promise<{ username: string; balance: number; items: CoinLedgerItem[]; count: number }> {
+    return (await http.get(`/coins/users/${id}/ledger`, { params })).data
+  },
+
+  async adjust(id: number, amount: number, reason: string): Promise<{ balance: number }> {
+    return (await http.post(`/coins/users/${id}/adjust`, { amount, reason })).data
   },
 }

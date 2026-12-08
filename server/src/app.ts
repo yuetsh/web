@@ -9,6 +9,7 @@ import { assets, upload } from "./routes/files"
 import submission from "./routes/submission"
 import prompt from "./routes/prompt"
 import { game } from "./routes/game"
+import { coins } from "./routes/coins"
 import { mediaPath } from "./routes/files"
 
 // strict: false —— 结尾带斜杠也能匹配。前端已统一不带斜杠，留着是为了部署时还开着旧页面的浏览器
@@ -29,6 +30,7 @@ api.route("/upload", upload)
 api.route("/assets", assets)
 api.route("/prompt", prompt)
 api.route("/game", game)
+api.route("/coins", coins)
 app.route("/api", api)
 
 // 生产环境由 Caddy 直接提供 /media，这里主要给本地开发用

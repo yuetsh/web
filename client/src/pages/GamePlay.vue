@@ -32,7 +32,7 @@
             </span>
           </div>
           <div class="meta">
-            <span>作者 <b>{{ game.author }}</b></span>
+            <span class="author">作者 <UserName :name="game.author" :user-style="game.author_style" /></span>
             <span v-if="game.latest_version">第 {{ game.latest_version }} 版</span>
             <span>{{ game.play_count }} 人玩过</span>
             <span v-for="t in game.tags" :key="t" class="tag">{{ label(t) }}</span>
@@ -147,7 +147,7 @@
             <ul class="comments">
               <li v-for="c in comments" :key="c.id">
                 <div class="c-head">
-                  <b>{{ c.username }}</b>
+                  <UserName :name="c.username" :user-style="c.style" />
                   <span v-if="c.top_reviewer" class="reviewer" :title="BADGE_HINTS['top-reviewer']">
                     <Icon icon="lucide:award" :width="12" />金牌评测员
                   </span>
@@ -223,6 +223,7 @@ import { Icon } from "../icons"
 import { Game } from "../api"
 import GameFrame from "../components/game/GameFrame.vue"
 import GameOnline from "../components/game/GameOnline.vue"
+import UserName from "../components/game/UserName.vue"
 import { usesOnline } from "../utils/gameOnline"
 import GameReplayModal from "../components/game/GameReplayModal.vue"
 import { useGameTags } from "../composables/useGameTags"
@@ -515,6 +516,12 @@ h2 {
   margin-top: 6px;
   font-size: 13px;
   color: var(--wp-muted);
+}
+
+.meta .author {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .tag {

@@ -282,6 +282,38 @@ CREATE INDEX IF NOT EXISTS game_log_task ON game_log (task_id) WHERE task_id IS 
 CREATE INDEX IF NOT EXISTS game_log_actor ON game_log (actor_id) WHERE actor_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS game_log_created ON game_log (created);
 
+-- 金币（services/coins.ts）：每一笔进出一行，余额是 amount 之和。
+-- ref 是“同一件事只给一次”的标记（如 play:<游戏>:<玩家>），按人唯一
+CREATE TABLE IF NOT EXISTS coin_ledger (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  amount INTEGER NOT NULL,
+  -- play / rating / helpful（自动，受每天上限）、badge / featured（自动，不受上限）、grant（老师加减）、buy（买东西）
+  kind TEXT NOT NULL,
+  ref TEXT,
+  actor_id INTEGER REFERENCES users (id) ON DELETE SET NULL,
+  created TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS coin_ledger_user ON coin_ledger (user_id, created);
+CREATE UNIQUE INDEX IF NOT EXISTS coin_ledger_ref ON coin_ledger (user_id, ref) WHERE ref IS NOT NULL;
+CREATE INDEX IF NOT EXISTS coin_ledger_actor ON coin_ledger (actor_id) WHERE actor_id IS NOT NULL;
+
+-- 买过的东西（名字颜色、名字图标、称号、封面边框），和正在用的
+CREATE TABLE IF NOT EXISTS user_items (
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  item TEXT NOT NULL,
+  created TEXT NOT NULL,
+  PRIMARY KEY (user_id, item)
+);
+CREATE TABLE IF NOT EXISTS user_style (
+  user_id INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+  color TEXT,
+  icon TEXT,
+  title TEXT,
+  frame TEXT
+);
+
 -- 登录用 JWT：access token 不落库，refresh token 只存 sha256
 CREATE TABLE IF NOT EXISTS refresh_tokens (
   token_hash TEXT PRIMARY KEY,

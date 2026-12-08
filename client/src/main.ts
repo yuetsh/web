@@ -15,6 +15,7 @@ import { trustedExtensions } from "./utils/markdown"
 import "highlight.js/styles/github.min.css"
 // 暗色时覆盖上面两份亮色样式
 import "./styles/dark-content.css"
+import "./styles/coin-frames.css"
 import { router } from "./router"
 
 marked.use(...trustedExtensions)

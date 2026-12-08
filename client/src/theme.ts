@@ -23,6 +23,18 @@ export interface Palette {
   warnSoft: string
   bad: string
   badSoft: string
+  // 游戏板块用金币换的名字颜色和封面边框（components/game/UserName.vue、GameCard.vue）
+  nameRed: string
+  nameOrange: string
+  nameGold: string
+  nameGreen: string
+  nameBlue: string
+  namePurple: string
+  namePink: string
+  frameGold: string
+  frameSilver: string
+  frameBrick: string
+  frameMortar: string
 }
 
 export const light: Palette = {
@@ -46,6 +58,17 @@ export const light: Palette = {
   warnSoft: "#fbf3e6",
   bad: "#c2413b",
   badSoft: "#fbeceb",
+  nameRed: "#d63a3a",
+  nameOrange: "#d9661f",
+  nameGold: "#b88a00",
+  nameGreen: "#2e9a3e",
+  nameBlue: "#2f6fdb",
+  namePurple: "#8a46cf",
+  namePink: "#d6488e",
+  frameGold: "#e0a800",
+  frameSilver: "#9aa6b2",
+  frameBrick: "#b4532a",
+  frameMortar: "#e8d8c4",
 }
 
 // 暗色（阶段 4 才接上切换开关，值先定好）
@@ -70,6 +93,17 @@ export const dark: Palette = {
   warnSoft: "#2b2316",
   bad: "#ec6b65",
   badSoft: "#2e1a19",
+  nameRed: "#ff6b6b",
+  nameOrange: "#ff9a4d",
+  nameGold: "#f5c842",
+  nameGreen: "#5fd06f",
+  nameBlue: "#6ea4ff",
+  namePurple: "#b98cf2",
+  namePink: "#ff7fbf",
+  frameGold: "#f5c842",
+  frameSilver: "#c3ccd6",
+  frameBrick: "#d06a3c",
+  frameMortar: "#5a4636",
 }
 
 export const fontSans =

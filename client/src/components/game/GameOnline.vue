@@ -56,7 +56,7 @@
           <div class="rooms">
             <div v-if="!rooms.length" class="muted empty">还没有人开房间。开一个，喊同学来加入</div>
             <div v-for="r in rooms" :key="r.id" class="room">
-              <span><b>{{ r.host }}</b> 在等人</span>
+              <span class="host"><UserName :name="r.host" :user-style="r.host_style" /> 在等人</span>
               <n-button v-if="r.host !== me" size="small" type="primary" @click="join(r.id)">加入</n-button>
               <span v-else class="muted">（你自己）</span>
             </div>
@@ -84,7 +84,8 @@ import { Icon } from "../../icons"
 import { ReconnectingSocket } from "../../utils/socket"
 import { user } from "../../store/user"
 import type { OnlineSeat } from "../../utils/previewDocument"
-import type { GameCode } from "../../utils/type"
+import type { GameCode, UserStyle } from "../../utils/type"
+import UserName from "./UserName.vue"
 import GameFrame, { type GameMessage } from "./GameFrame.vue"
 import GamePair from "./GamePair.vue"
 
@@ -98,6 +99,7 @@ type Phase = "connecting" | "offline" | "lobby" | "waiting" | "playing" | "solo"
 interface WaitingRoom {
   id: string
   host: string
+  host_style: UserStyle | null
   created: string
 }
 
@@ -277,6 +279,12 @@ onUnmounted(() => socket.close())
   border: 1px solid var(--wp-line);
   border-radius: 8px;
   background: var(--wp-surface);
+}
+
+.host {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .empty {

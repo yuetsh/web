@@ -6,6 +6,10 @@
         <p class="sub">同学们和 AI 一起做的小游戏。玩一玩、打个分，也做一个你自己想玩的</p>
       </div>
       <n-flex>
+        <n-button @click="$router.push({ name: 'game-coins' })">
+          <template #icon><span class="coin" :style="coinIcon" aria-hidden="true"></span></template>
+          我的金币
+        </n-button>
         <n-button @click="$router.push({ name: 'game-mine' })">
           <template #icon><Icon icon="lucide:gamepad-2" /></template>
           我的游戏
@@ -80,7 +84,7 @@
             <router-link class="board-row" :to="{ name: 'game', params: { display: g.display } }">
               <span :class="['no', { top: g.rank <= 3 }]">{{ g.rank }}</span>
               <span class="board-title">{{ g.title }}</span>
-              <span class="board-author">{{ g.author }}</span>
+              <UserName class="board-author" :name="g.author" :user-style="g.author_style" no-title />
               <span class="board-n">+{{ g.new_players }}</span>
             </router-link>
           </li>
@@ -99,6 +103,8 @@ import { useStorage } from "@vueuse/core"
 import { Icon } from "../icons"
 import { Game, type GameSection } from "../api"
 import GameCard from "../components/game/GameCard.vue"
+import UserName from "../components/game/UserName.vue"
+import { iconStyle } from "../utils/coins"
 import GameCreateModal from "../components/game/GameCreateModal.vue"
 import { useGameTags } from "../composables/useGameTags"
 import type { GameCard as Card, GameLeaderItem } from "../utils/type"
@@ -112,6 +118,7 @@ const SECTIONS: { key: GameSection; label: string }[] = [
   { key: "random", label: "随便看看" },
 ]
 const PAGE_SIZE = 12
+const coinIcon = iconStyle("coin", 16) ?? undefined
 
 const { tags } = useGameTags()
 // 选的排序记在本机，下次打开还是它
@@ -384,5 +391,10 @@ h2 {
   margin: 8px 0 0;
   font-size: 13px;
   color: var(--wp-faint);
+}
+
+.coin {
+  display: inline-block;
+  background-repeat: no-repeat;
 }
 </style>

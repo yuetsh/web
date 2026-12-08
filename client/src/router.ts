@@ -82,6 +82,12 @@ const routes: RouteRecordRaw[] = [
     meta: { auth: true },
   },
   {
+    path: "/game/coins",
+    name: "game-coins",
+    component: () => import("./pages/GameCoins.vue"),
+    meta: { auth: true },
+  },
+  {
     path: "/game/:display(\\d+)",
     name: "game",
     component: () => import("./pages/GamePlay.vue"),

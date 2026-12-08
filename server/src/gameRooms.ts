@@ -1,5 +1,6 @@
 import type { ServerWebSocket } from "bun"
 import type { WsData } from "./ws"
+import { styleOf } from "./services/coins"
 
 // 游戏联机的房间：/ws/game/<task_id>/ 上的连接。服务器只转发，不跑游戏逻辑；房间只在内存里，重启就没了。
 // 每个连接最多在一个房间里；一个房间两个人，凑齐就开始，有人离开房间就散了（剩下的人回到房间列表）。
@@ -39,7 +40,7 @@ function waitingRooms(taskId: number) {
     .filter((r) => r.taskId === taskId && r.players.length < ROOM_SIZE)
     .map((r) => {
       const host = r.players[0]!.data.user
-      return { id: r.id, host: host.username, host_id: host.id, created: r.created }
+      return { id: r.id, host: host.username, host_id: host.id, host_style: styleOf(host.id), created: r.created }
     })
 }
 

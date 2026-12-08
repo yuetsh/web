@@ -21,7 +21,8 @@ import {
   type Env,
 } from "../http"
 import { deleteTask } from "../services/cascade"
-import { BADGES, TEACHER_BADGES, checkPlayBadges, checkRatingBadges, checkReviewerBadge, type TeacherBadge } from "../services/gameBadges"
+import { earn, stylesOf, styleOf, type UserStyle } from "../services/coins"
+import { BADGES, TEACHER_BADGES, badgeCoins, checkPlayBadges, checkRatingBadges, checkReviewerBadge, type TeacherBadge } from "../services/gameBadges"
 import { complete, llmConfigured } from "../services/llm"
 import { buildPromptRounds, getActiveConversation, type MessageRow } from "../services/prompt"
 import { mediaPath } from "./files"
@@ -143,11 +144,13 @@ function tagsOf(taskIds: number[]) {
 }
 
 // 大厅卡片
-function cardOut(g: GameRow, tags: Tag[], always = false) {
+// style：作者用金币换的名字装饰和封面边框（services/coins.ts）
+function cardOut(g: GameRow, tags: Tag[], always = false, style: UserStyle | null = null) {
   return {
     display: g.display,
     title: g.title,
     author: g.owner_name,
+    author_style: style,
     cover: coverUrl(g.cover),
     tags,
     latest_version: g.latest_version,
@@ -161,7 +164,8 @@ function cardOut(g: GameRow, tags: Tag[], always = false) {
 
 function cardsOut(rows: GameRow[], always = false) {
   const tags = tagsOf(rows.map((r) => r.id))
-  return rows.map((r) => cardOut(r, tags.get(r.id) ?? [], always))
+  const styles = stylesOf(rows.map((r) => r.owner_id))
+  return rows.map((r) => cardOut(r, tags.get(r.id) ?? [], always, styles.get(r.owner_id) ?? null))
 }
 
 function log(actor: User, g: { id: number; title: string }, action: string, reason = "") {
@@ -458,7 +462,10 @@ game.post("/ratings/:id/helpful", (c) => {
       d: had ? -1 : 1,
       id: r.id,
     })
-    if (!had) checkReviewerBadge(r.user_id)
+    if (!had) {
+      earn(r.user_id, "helpful", `helpful:${r.id}:${user.id}`, `你在《${r.title}》的留言被点了“有用”`)
+      checkReviewerBadge(r.user_id)
+    }
     return { helped: !had, helpful_count: r.helpful_count + (had ? -1 : 1) }
   })
   return c.json(result)
@@ -714,7 +721,7 @@ game.get("/:display", (c) => {
     uid: user.id,
   })
   return c.json({
-    ...cardOut(g, tagsOf([g.id]).get(g.id) ?? [], full),
+    ...cardOut(g, tagsOf([g.id]).get(g.id) ?? [], full, styleOf(g.owner_id)),
     task_id: g.id,
     content: g.content,
     status: g.status,
@@ -783,10 +790,12 @@ game.get("/:display/ratings", (c) => {
      ORDER BY r.helpful_count DESC, r.modified DESC, r.id DESC LIMIT $limit OFFSET $offset`,
     { rid: release.id, me: user.id, limit, offset },
   )
+  const styles = stylesOf(rows.map((r) => r.user_id))
   return c.json({
     items: rows.map((r) => ({
       id: r.id,
       username: r.username,
+      style: styles.get(r.user_id) ?? null,
       comment: r.comment,
       helpful_count: r.helpful_count,
       helped: bool(r.helped),
@@ -852,6 +861,7 @@ game.post("/:display/play", (c) => {
       ts,
     })
     run(`UPDATE games SET play_count = play_count + 1 WHERE task_id = $id`, { id: g.id })
+    earn(g.owner_id, "play", `play:${g.id}:${user.id}`, `《${g.title}》有新玩家`)
     checkPlayBadges(g.id)
     return true
   })
@@ -904,6 +914,8 @@ game.put("/:display/rating", async (c) => {
          VALUES ($rid, $uid, $stars, $ts, $ts, $comment)`,
         { rid: release.id, uid: user.id, stars: p.stars, ts, comment },
       )
+      // 每人每个游戏只给一次（发新版后再打分不再给），不写是谁、几星
+      earn(g.owner_id, "rating", `rating:${g.id}:${user.id}`, `《${g.title}》收到一个评分`)
     }
     const params = { d_sum: dSum, d_count: dCount }
     run(
@@ -1000,6 +1012,7 @@ game.put("/:display/featured", async (c) => {
   tx(() => {
     run(`UPDATE games SET featured_at = $ts WHERE task_id = $id`, { ts: p.featured ? now() : null, id: g.id })
     log(user, g, p.featured ? "feature" : "unfeature")
+    if (p.featured) earn(g.owner_id, "featured", `featured:${g.id}`, `《${g.title}》被老师推荐到首页`)
   })
   return c.json({ featured: p.featured })
 })
@@ -1015,10 +1028,11 @@ game.post("/:display/badges", async (c) => {
   })
   if (exists) throw new HttpError(400, "这个游戏已经有这个徽章了")
   tx(() => {
-    run(
+    const res = run(
       `INSERT INTO game_badges (user_id, task_id, badge, awarded_by, created) VALUES ($uid, $id, $badge, $by, $ts)`,
       { uid: g.owner_id, id: g.id, badge: p.badge, by: user.id, ts: now() },
     )
+    badgeCoins(Number(res.lastInsertRowid))
     log(user, g, "award_badge", TEACHER_BADGES[p.badge])
   })
   return c.json({ message: `已颁发“${TEACHER_BADGES[p.badge]}”` })

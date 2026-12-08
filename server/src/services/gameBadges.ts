@@ -1,4 +1,5 @@
 import { all, get, run, now } from "../db"
+import { earn } from "./coins"
 
 // 游戏徽章。key 存在 game_badges 里，只能加不能改；要改叫法只改中文。
 // 自动徽章在玩满 30 秒、打分、点“有用”时顺手检查，拿到就不收回（分数后来掉了、留言被删了也一样）
@@ -23,13 +24,25 @@ export const RISING_RATINGS = 3 // 进步之星：新旧两版都要这么多人
 export const RISING_DELTA = 1 // 新版平均分比上一个发布版高这么多
 export const TOP_REVIEWER_HELPFUL = 10 // 自己的留言累计被点“有用”的次数
 
+// 拿到徽章的人同时得金币（services/coins.ts）
+export function badgeCoins(badgeId: number) {
+  const b = get<{ user_id: number; badge: string; title: string | null }>(
+    `SELECT b.user_id, b.badge, t.title FROM game_badges b LEFT JOIN tasks t ON t.id = b.task_id WHERE b.id = $id`,
+    { id: badgeId },
+  )
+  if (!b) return
+  const label = BADGES[b.badge] ?? b.badge
+  earn(b.user_id, "badge", `badge:${badgeId}`, b.title ? `《${b.title}》拿到徽章「${label}」` : `拿到徽章「${label}」`)
+}
+
 function awardGame(taskId: number, badge: AutoGameBadge) {
   if (get(`SELECT 1 FROM game_badges WHERE task_id = $id AND badge = $badge`, { id: taskId, badge })) return false
-  run(
+  const res = run(
     `INSERT INTO game_badges (user_id, task_id, badge, created)
      SELECT owner_id, id, $badge, $ts FROM tasks WHERE id = $id`,
     { id: taskId, badge, ts: now() },
   )
+  badgeCoins(Number(res.lastInsertRowid))
   return true
 }
 
@@ -71,10 +84,11 @@ export function checkReviewerBadge(userId: number) {
     uid: userId,
   })!.n
   if ((total ?? 0) < TOP_REVIEWER_HELPFUL) return
-  run(`INSERT INTO game_badges (user_id, badge, created) VALUES ($uid, 'top-reviewer', $ts)`, {
+  const res = run(`INSERT INTO game_badges (user_id, badge, created) VALUES ($uid, 'top-reviewer', $ts)`, {
     uid: userId,
     ts: now(),
   })
+  badgeCoins(Number(res.lastInsertRowid))
 }
 
 // 补发：门槛定下之前已经达标的游戏和人（scripts/award-game-badges.ts 用）

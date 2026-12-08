@@ -1,0 +1,38 @@
+/* 游戏板块用金币换的封面边框（后端 services/coins.ts 的 frame:*）：大厅卡片（GameCard.vue）和金币页的样子预览都用。
+   带 coin-frame 的元素边框、圆角、底色都由这里管，组件里的普通边框要写成 :not(.coin-frame) */
+.coin-frame {
+  border: 3px solid var(--wp-line);
+  border-radius: 10px;
+  background: var(--wp-surface);
+}
+
+.coin-frame-gold {
+  border-color: var(--wp-frame-gold);
+}
+
+.coin-frame-silver {
+  border-color: var(--wp-frame-silver);
+}
+
+.coin-frame-rainbow {
+  border-color: transparent;
+  background:
+    linear-gradient(var(--wp-surface), var(--wp-surface)) padding-box,
+    linear-gradient(
+        135deg,
+        var(--wp-name-red),
+        var(--wp-name-orange),
+        var(--wp-name-gold),
+        var(--wp-name-green),
+        var(--wp-name-blue),
+        var(--wp-name-purple)
+      )
+      border-box;
+}
+
+/* 砖块：一段砖一道灰缝，像素风，不要圆角 */
+.coin-frame-brick {
+  border-width: 5px;
+  border-radius: 0;
+  border-image: repeating-linear-gradient(90deg, var(--wp-frame-brick) 0 14px, var(--wp-frame-mortar) 14px 16px) 5;
+}

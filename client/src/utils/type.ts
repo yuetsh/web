@@ -445,10 +445,59 @@ export interface GameCode {
 }
 
 // 大厅卡片
+// 用金币换的名字装饰（后端 services/coins.ts）；什么都没戴是 null
+export interface UserStyle {
+  color: string | null
+  icon: string | null
+  // 称号的中文
+  title: string | null
+  frame: string | null
+}
+
+export type CoinSlot = "color" | "icon" | "title" | "frame"
+
+export interface CoinShopItem {
+  id: string
+  slot: CoinSlot
+  label: string
+  price: number
+  owned: boolean
+}
+
+export interface CoinsMe {
+  balance: number
+  today: number
+  daily_cap: number
+  rules: Record<"play" | "rating" | "helpful" | "badge" | "featured", number>
+  shop: CoinShopItem[]
+  // 正在用的商品 id
+  wearing: Record<CoinSlot, string | null>
+  style: UserStyle | null
+}
+
+export interface CoinLedgerItem {
+  id: number
+  amount: number
+  kind: string
+  reason: string
+  created: string
+  actor: string | null
+}
+
+export interface CoinUser {
+  id: number
+  username: string
+  classname: string
+  balance: number
+  // 赚到的（不算花掉的）
+  earned: number
+}
+
 export interface GameCard {
   display: number
   title: string
   author: string
+  author_style: UserStyle | null
   cover: string | null
   tags: string[]
   latest_version: number
@@ -527,6 +576,7 @@ export interface GameRating {
   comment: string | null
   helpful_count: number
   helped: boolean
+  style: UserStyle | null
   // 作者拿过“金牌评测员”
   top_reviewer: boolean
   mine: boolean
