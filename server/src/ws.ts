@@ -1,6 +1,7 @@
 import type { Server, ServerWebSocket, WebSocketHandler } from "bun"
 import { all, get, run } from "./db"
-import { userFromAccessToken, type User } from "./auth"
+import { isStaff, userFromAccessToken, type User } from "./auth"
+import { roomClose, roomMessage, roomOpen } from "./gameRooms"
 import {
   canAccessTask,
   challengeBrief,
@@ -19,7 +20,8 @@ import {
 } from "./services/llm"
 import { classifyMessage, inBackground } from "./services/classifier"
 
-type Kind = "prompt" | "guidance"
+// room：游戏联机的房间（gameRooms.ts），不和 AI 打交道
+type Kind = "prompt" | "guidance" | "room"
 
 export interface WsData {
   kind: Kind
@@ -34,11 +36,14 @@ export interface WsData {
   busy: boolean
   // 引导对话只在本次连接内保留上下文
   guidanceHistory: ChatMessage[]
+  // 联机：所在的房间，和这一秒发了几条（限速）
+  roomId: string | null
+  rate: { second: number; count: number }
 }
 
 type WS = ServerWebSocket<WsData>
 
-const PATH_RE = /^\/ws\/(prompt|guidance)\/(\d+)\/?$/
+const PATH_RE = /^\/ws\/(prompt|guidance|game)\/(\d+)\/?$/
 
 // 处理 WebSocket 升级请求；返回 undefined 表示已升级，返回 Response 表示拒绝或不是 ws 路径
 // 浏览器建 WebSocket 时不能加请求头，access token 放在 ?token= 里
@@ -52,14 +57,26 @@ export async function upgrade(
   const user = await userFromAccessToken(url.searchParams.get("token"))
   if (!user) return new Response("Unauthorized", { status: 401 })
   const taskId = Number(match[2])
-  if (!get(`SELECT 1 FROM tasks WHERE id = $id`, { id: taskId })) {
-    return new Response("Not Found", { status: 404 })
+  const kind: Kind = match[1] === "game" ? "room" : (match[1] as Kind)
+  if (kind === "room") {
+    // 联机：和游戏页一样，大厅里的游戏谁都能进，草稿和下架的只有作者和老师
+    const g = get<{ status: string; owner_id: number }>(
+      `SELECT g.status, t.owner_id FROM games g JOIN tasks t ON t.id = g.task_id WHERE g.task_id = $id`,
+      { id: taskId },
+    )
+    if (!g || (g.status !== "listed" && g.owner_id !== user.id && !isStaff(user))) {
+      return new Response("Not Found", { status: 404 })
+    }
+  } else {
+    if (!get(`SELECT 1 FROM tasks WHERE id = $id`, { id: taskId })) {
+      return new Response("Not Found", { status: 404 })
+    }
+    if (!canAccessTask(user, taskId)) return new Response("Forbidden", { status: 403 })
   }
-  if (!canAccessTask(user, taskId)) return new Response("Forbidden", { status: 403 })
 
   const ok = server.upgrade(req, {
     data: {
-      kind: match[1] as Kind,
+      kind,
       user,
       taskId,
       conversationId: "",
@@ -68,6 +85,8 @@ export async function upgrade(
       closed: false,
       busy: false,
       guidanceHistory: [],
+      roomId: null,
+      rate: { second: 0, count: 0 },
     },
   })
   return ok ? undefined : new Response("Upgrade failed", { status: 400 })
@@ -219,6 +238,10 @@ export const websocket: WebSocketHandler<WsData> = {
 
   open(ws) {
     const d = ws.data
+    if (d.kind === "room") {
+      roomOpen(ws)
+      return
+    }
     try {
       d.conversationId = getOrCreateActiveConversation(d.user.id, d.taskId)
     } catch (e) {
@@ -254,6 +277,10 @@ export const websocket: WebSocketHandler<WsData> = {
     } catch {
       return
     }
+    if (ws.data.kind === "room") {
+      roomMessage(ws, data)
+      return
+    }
     if (ws.data.busy) {
       send(ws, { type: "error", content: "上一条消息还在处理，请等 AI 回复完再发" })
       return
@@ -272,6 +299,10 @@ export const websocket: WebSocketHandler<WsData> = {
 
   close(ws) {
     ws.data.closed = true
+    if (ws.data.kind === "room") {
+      roomClose(ws)
+      return
+    }
     // 客户端断开时停止向模型请求，未完成的提问会在 finally 中删除
     ws.data.abort.abort()
     dropPendingUserMessage(ws)

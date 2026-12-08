@@ -434,6 +434,8 @@ export type GameStatus = "draft" | "listed" | "taken_down"
 export interface GameTag {
   key: string
   label: string
+  // 作者发布时能不能选；“联机”是按代码自动加的
+  pickable: boolean
 }
 
 export interface GameCode {

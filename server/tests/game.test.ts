@@ -90,6 +90,23 @@ describe("游戏：新建和发布", () => {
     expect((await alice("GET", `/api/game/${display}/releases/1`)).json.js).toBe("new Phaser.Game({})")
   })
 
+  test("用了 online 的代码发布时自动加“联机”标签，作者不能自己选", async () => {
+    const aliceId = makeUser("alice")
+    const alice = await client("alice")
+    const { display } = await newGame(alice, aliceId)
+    const tags = (await alice("GET", "/api/game/tags")).json
+    expect(tags.find((t: any) => t.key === "online")).toEqual({ key: "online", label: "联机", pickable: false })
+    await alice("PUT", `/api/game/${display}/code`, { js: "online.onMessage((d) => {})" })
+    expect((await alice("POST", `/api/game/${display}/releases`, { tags: ["online"] })).status).toBe(422)
+    await alice("POST", `/api/game/${display}/releases`, { tags: ["puzzle"] })
+    expect((await alice("GET", `/api/game/${display}`)).json.tags).toEqual(["puzzle", "online"])
+    expect((await alice("GET", "/api/game/hall?tag=online")).json.count).toBe(1)
+    // 不再用联机，标签也跟着去掉
+    await alice("PUT", `/api/game/${display}/code`, { js: "const onlineScore = 1" })
+    await alice("POST", `/api/game/${display}/releases`, { tags: ["puzzle"] })
+    expect((await alice("GET", `/api/game/${display}`)).json.tags).toEqual(["puzzle"])
+  })
+
   test("只能发布自己对话里的版本，标签要从固定的里选", async () => {
     const aliceId = makeUser("alice")
     const bobId = makeUser("bob")

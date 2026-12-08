@@ -31,7 +31,10 @@
           </li>
         </ol>
         <div class="stage">
-          <GameFrame :code="current" empty-text="这一轮没有生成代码" />
+          <div v-if="usesOnline(current)" class="pair-box">
+            <GamePair :code="current" empty-text="这一轮没有生成代码" />
+          </div>
+          <GameFrame v-else :code="current" empty-text="这一轮没有生成代码" />
           <p class="tip">这是第 {{ selected + 1 }} 轮之后的游戏，点“点击开始”就能玩</p>
         </div>
       </div>
@@ -44,6 +47,8 @@ import { computed, ref, watch } from "vue"
 import { useMessage } from "naive-ui"
 import { Game } from "../../api"
 import GameFrame from "./GameFrame.vue"
+import GamePair from "./GamePair.vue"
+import { usesOnline } from "../../utils/gameOnline"
 import { PROMPT_LEVELS, sourceLabel } from "../../utils/helper"
 import type { GameReplayRound } from "../../utils/type"
 
@@ -187,5 +192,9 @@ watch(
   margin: 8px 0 0;
   font-size: 12px;
   color: var(--wp-muted);
+}
+/* 联机游戏：两个 4:3 并排 */
+.pair-box {
+  aspect-ratio: 8 / 3.3;
 }
 </style>

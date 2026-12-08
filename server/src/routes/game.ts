@@ -42,9 +42,17 @@ export const GAME_TAGS = {
   duo: "双人",
   reaction: "反应",
   other: "其他",
+  // 不由作者选：发布的代码用了联机（online.send 等）就自动加上
+  online: "联机",
 } as const
 type Tag = keyof typeof GAME_TAGS
 const TAG_KEYS = Object.keys(GAME_TAGS) as [Tag, ...Tag[]]
+const PICKABLE_TAGS = TAG_KEYS.filter((t) => t !== "online") as [Tag, ...Tag[]]
+
+// 联机游戏：代码里用了预览注入的 online 对象（public/game/runtime.js）。前端 utils/gameOnline.ts 有同样的判断
+const ONLINE_RE = /\bonline\s*\.\s*(?:send|onMessage|onLeave|me|players)\b/
+export const usesOnline = (code: { html: string | null; js: string | null }) =>
+  ONLINE_RE.test(code.js ?? "") || ONLINE_RE.test(code.html ?? "")
 
 // 评分人数不到这么多时大厅不显示分数（作者和老师照常能看）
 const MIN_RATINGS = 3
@@ -176,9 +184,10 @@ export const game = new Hono<Env>()
 
 // ── 固定路径（要写在 /:display 前面） ─────────────────────────────────────────
 
+// pickable：作者发布时能选的；“联机”是自动加的
 game.get("/tags", (c) => {
   requireUser(c)
-  return c.json(TAG_KEYS.map((key) => ({ key, label: GAME_TAGS[key] })))
+  return c.json(TAG_KEYS.map((key) => ({ key, label: GAME_TAGS[key], pickable: key !== "online" })))
 })
 
 game.get("/mine", (c) => {
@@ -545,7 +554,7 @@ game.post("/:display/releases", async (c) => {
     z.object({
       message_id: z.number().int().optional(),
       notes: z.string().trim().max(NOTES_MAX).default(""),
-      tags: z.array(z.enum(TAG_KEYS)).min(1).max(2),
+      tags: z.array(z.enum(PICKABLE_TAGS)).min(1).max(2),
     }),
   )
   let code: { html: string | null; css: string | null; js: string | null }
@@ -566,6 +575,7 @@ game.post("/:display/releases", async (c) => {
     throw new HttpError(400, "这一版没有代码")
   }
   const tags = [...new Set(p.tags)]
+  if (usesOnline(code)) tags.push("online")
   const result = tx(() => {
     const current = get<{ latest_version: number; status: string }>(
       `SELECT latest_version, status FROM games WHERE task_id = $id`,

@@ -4,6 +4,7 @@ import { app } from "../src/app"
 import { config } from "../src/config"
 import { all, run } from "../src/db"
 import { upgrade, websocket, type WsData } from "../src/ws"
+import { MAX_DATA_CHARS, MAX_PER_SECOND, resetRooms } from "../src/gameRooms"
 import { client, freshDb, makeTask, makeUser } from "./helpers"
 
 // 假的模型接口：每段之间停一下，方便测试中途断开
@@ -247,5 +248,107 @@ describe("WebSocket 帮我写清楚", () => {
     const level = () => all(`SELECT prompt_level FROM messages WHERE source = 'guidance' AND role = 'user'`)[0]?.prompt_level
     for (let i = 0; i < 50 && level() == null; i++) await Bun.sleep(20)
     g.ws.close()
+  })
+})
+
+describe("游戏联机房间", () => {
+  // 直接建一个游戏；status 是 listed 才在大厅里
+  async function gameSetup(status = "listed") {
+    const aliceId = makeUser("alice")
+    makeUser("bob")
+    makeUser("carol")
+    const task = makeTask("五子棋", "game")
+    run(`UPDATE tasks SET owner_id = $uid WHERE id = $id`, { uid: aliceId, id: task })
+    run(`INSERT INTO games (task_id, status) VALUES ($id, $status)`, { id: task, status })
+    const tokens: Record<string, string> = {}
+    for (const name of ["alice", "bob", "carol"]) tokens[name] = (await client(name)).tokens.access_token
+    const join = (name: string) => connect(`/ws/game/${task}/?token=${tokens[name]}`)
+    return { task, join }
+  }
+  const send = (c: Conn, data: unknown) => c.ws.send(JSON.stringify(data))
+
+  test("开房间、别人在列表里看到、加入后两边开始；消息只转给对手；再来一局两边都收到；离开后房间散了", async () => {
+    resetRooms()
+    const { join } = await gameSetup()
+    const alice = (await join("alice"))!
+    const bob = (await join("bob"))!
+    expect((await alice.next("rooms")).rooms).toEqual([])
+    expect((await bob.next("rooms")).rooms).toEqual([])
+
+    send(alice, { type: "create" })
+    const waiting = await alice.next("waiting")
+    const list = (await bob.next("rooms")).rooms
+    expect(list).toHaveLength(1)
+    expect(list[0]).toMatchObject({ id: waiting.room, host: "alice" })
+
+    send(bob, { type: "join", room: waiting.room })
+    expect(await alice.next("start")).toMatchObject({ me: 0, players: ["alice", "bob"] })
+    expect(await bob.next("start")).toMatchObject({ me: 1, players: ["alice", "bob"] })
+    // 满了就不在等人的列表里
+    expect((await bob.next("rooms")).rooms).toEqual([])
+
+    send(alice, { type: "send", data: { type: "move", x: 3, y: 4 } })
+    expect((await bob.next("message")).data).toEqual({ type: "move", x: 3, y: 4 })
+    send(bob, { type: "restart" })
+    expect((await alice.next("restart")).by).toBe("bob")
+    expect((await bob.next("restart")).by).toBe("bob")
+    expect(alice.msgs.filter((m) => m.type === "message")).toEqual([])
+
+    bob.ws.close()
+    expect((await alice.next("left")).name).toBe("bob")
+    // 离开后再发不会出错，也没人收到
+    send(alice, { type: "send", data: 1 })
+    alice.ws.close()
+  })
+
+  test("草稿只有作者和老师能连；不能和自己玩；房间满了进不去", async () => {
+    resetRooms()
+    const draft = await gameSetup("draft")
+    expect(await draft.join("bob")).toBeNull()
+    const own = (await draft.join("alice"))!
+    own.ws.close()
+
+    resetRooms()
+    freshDb()
+    const { join } = await gameSetup()
+    const a1 = (await join("alice"))!
+    const a2 = (await join("alice"))!
+    send(a1, { type: "create" })
+    const { room } = await a1.next("waiting")
+    send(a2, { type: "join", room })
+    expect((await a2.next("error")).content).toContain("不能和自己玩")
+
+    const bob = (await join("bob"))!
+    const carol = (await join("carol"))!
+    send(bob, { type: "join", room })
+    await a1.next("start")
+    send(carol, { type: "join", room })
+    expect((await carol.next("error")).content).toContain("满了")
+    for (const c of [a1, a2, bob, carol]) c.ws.close()
+  })
+
+  test("消息太大或太快的发不出去", async () => {
+    resetRooms()
+    const { join } = await gameSetup()
+    const alice = (await join("alice"))!
+    const bob = (await join("bob"))!
+    send(alice, { type: "create" })
+    const { room } = await alice.next("waiting")
+    send(bob, { type: "join", room })
+    await bob.next("start")
+
+    // 限速按整秒计，从一秒的开头发，免得跨到下一秒
+    await Bun.sleep(1005 - (Date.now() % 1000))
+    send(alice, { type: "send", data: "x".repeat(MAX_DATA_CHARS) })
+    expect((await alice.next("error")).content).toContain("太大")
+    for (let i = 0; i < MAX_PER_SECOND + 5; i++) send(alice, { type: "send", data: i })
+    expect((await alice.next("error")).content).toContain("太快")
+    await Bun.sleep(100)
+    const got = bob.msgs.filter((m) => m.type === "message").length
+    // 前面那条太大的也算了一次
+    expect(got).toBeLessThanOrEqual(MAX_PER_SECOND - 1)
+    expect(got).toBeGreaterThan(0)
+    alice.ws.close()
+    bob.ws.close()
   })
 })

@@ -113,7 +113,7 @@
       <n-form-item label="游戏类型（选一到两个）">
         <n-checkbox-group v-model:value="pickedTags" :max="2">
           <n-flex>
-            <n-checkbox v-for="t in tags" :key="t.key" :value="t.key" :label="t.label" />
+            <n-checkbox v-for="t in pickableTags" :key="t.key" :value="t.key" :label="t.label" />
           </n-flex>
         </n-checkbox-group>
       </n-form-item>
@@ -171,6 +171,7 @@ const route = useRoute()
 const message = useMessage()
 const wb = useTemplateRef<InstanceType<typeof Workbench>>("wb")
 const { tags } = useGameTags()
+const pickableTags = computed(() => tags.value.filter((t) => t.pickable))
 
 const display = Number(route.params.display)
 const taskId = ref(0)
@@ -267,7 +268,8 @@ const coverPreview = computed(() => newCover.value || savedCover.value)
 function openPublish(messageId: number) {
   publishMessageId.value = messageId
   notes.value = ""
-  pickedTags.value = [...savedTags.value]
+  // “联机”是发布时按代码自动加的，不能自己选
+  pickedTags.value = savedTags.value.filter((t) => t !== "online")
   replayPublic.value = savedReplayPublic.value
   // 还没有封面时，用预览刚截的那张
   newCover.value = savedCover.value ? "" : (wb.value?.latestCover ?? "")

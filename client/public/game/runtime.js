@@ -6,6 +6,9 @@
 // 3. “点击开始”：点了才启动游戏，预览拿到键盘焦点、声音也能播
 // 4. 封面：开始后 3 秒截一张图传给外层页面；外层也可以随时要一张
 // 5. 兼容 AI 常写的 Phaser 3 写法：group.children.iterate / each、textures.generate、setTintFill、Math.PI2
+// 6. 联机：全局 online 对象。外层页面在文档里写好 window.__WP_ONLINE = { me, players }，
+//    online.send 交给外层页面转发（经服务器，或在同一页的两个预览之间），收到的用 online-message 传进来；
+//    游戏注册 onMessage 之前收到的先存着。脚本加载完发 ready，外层页面在那之前要发的也先存着
 // 和外层页面的消息都带 source: "wp-game"（发出）/ "wp-parent"（收到）。
 // 机房是 Chrome 105，只用那时就有的写法
 ;(function () {
@@ -321,11 +324,64 @@
     })
   }
 
+  // ── 6. 联机 ──
+
+  var ONLINE = window.__WP_ONLINE || null
+  // 只留一个：AI 常在 create() 里注册，scene.restart() 后会再注册一次，留两个就会处理两遍
+  var onMessageFn = null
+  var onLeaveFn = null
+  var inbox = []
+  var opponentLeft = false
+
+  function callSafely(fn, arg) {
+    try {
+      fn(arg)
+    } catch (err) {
+      reportError(err && err.message ? err.message : err)
+    }
+  }
+
+  window.online = {
+    // 单机预览里也有这个对象，只是发不出去；active 表示真的在联机
+    active: !!ONLINE,
+    me: ONLINE ? ONLINE.me : 0,
+    players: ONLINE ? ONLINE.players.slice() : ["玩家 1", "玩家 2"],
+    send: function (data) {
+      if (!ONLINE) return
+      var copy
+      try {
+        copy = JSON.parse(JSON.stringify(data === undefined ? null : data))
+      } catch (err) {
+        reportError("online.send 只能发普通的数据（数字、文字、数组、对象）")
+        return
+      }
+      post({ type: "online-send", data: copy })
+    },
+    onMessage: function (fn) {
+      onMessageFn = fn
+      inbox.splice(0).forEach(function (d) {
+        callSafely(fn, d)
+      })
+    },
+    onLeave: function (fn) {
+      onLeaveFn = fn
+      if (opponentLeft) callSafely(fn)
+    },
+  }
+
   window.addEventListener("message", function (e) {
     var d = e.data
     if (!d || d.source !== "wp-parent") return
     if (d.type === "snapshot" && games.length) snapshot(games[games.length - 1], "snapshot")
     if (d.type === "start") start()
+    if (d.type === "online-message") {
+      if (onMessageFn) callSafely(onMessageFn, d.data)
+      else inbox.push(d.data)
+    }
+    if (d.type === "online-leave") {
+      opponentLeft = true
+      if (onLeaveFn) callSafely(onLeaveFn)
+    }
   })
 
   // ── 接管 Phaser.Game ──
@@ -368,4 +424,6 @@
     GameWithDefaults[k] = OriginalGame[k]
   })
   Phaser.Game = GameWithDefaults
+
+  post({ type: "ready" })
 })()

@@ -16,11 +16,20 @@
         {{ layoutLabel }}
       </n-tooltip>
       <n-button v-if="!game" quaternary @click="download" :disabled="!showDL">下载</n-button>
-      <n-button quaternary @click="open">全屏</n-button>
+      <n-button v-if="!onlineMode" quaternary @click="open">全屏</n-button>
     </n-flex>
   </n-flex>
-  <div class="iframe-wrapper" :style="iframeWrapperStyle">
+  <div :class="['iframe-wrapper', { pair: onlineMode }]" :style="iframeWrapperStyle">
+    <!-- 联机游戏：左右两个预览各当一方，一个人就能测 -->
+    <GamePair
+      v-if="onlineMode"
+      ref="pair"
+      :key="frameKey"
+      :code="pairCode"
+      @message="(m) => emit('game-message', m)"
+    />
     <iframe
+      v-else
       ref="frame"
       class="iframe"
       :sandbox="PREVIEW_SANDBOX"
@@ -42,6 +51,9 @@ import {
   loadPreviewStorage,
 } from "../../utils/previewStorage"
 import { user } from "../../store/user"
+import { usesOnline } from "../../utils/gameOnline"
+import type { GameCode } from "../../utils/type"
+import GamePair from "../game/GamePair.vue"
 
 interface Props {
   html: string
@@ -117,11 +129,18 @@ function getContent(forDownload = false) {
   })
 }
 
+// 联机游戏（代码里用了 online）显示成两个预览；跟着防抖后的内容变
+const onlineMode = ref(false)
+const pairCode = ref<GameCode | null>(null)
+const pair = useTemplateRef<{ post: (type: string) => void }>("pair")
+
 // 每次内容变了换一个新的 iframe：在同一个 iframe 里改 srcdoc 会进浏览器历史，
 // 按“后退”就成了在预览里倒退，而不是离开页面
 const frameKey = ref(0)
 function preview() {
-  previewContent.value = getContent()
+  onlineMode.value = !!props.game && usesOnline({ html: props.html, js: props.js })
+  pairCode.value = { html: props.html, css: props.css, js: props.js }
+  previewContent.value = onlineMode.value ? "" : getContent()
   frameKey.value++
   emit("reloaded")
 }
@@ -135,6 +154,7 @@ function onMessage(e: MessageEvent) {
 
 // 给游戏发消息：snapshot（要一张当前画面，回 snapshot 消息）
 function postToGame(type: string) {
+  if (onlineMode.value) return pair.value?.post(type)
   frame.value?.contentWindow?.postMessage({ source: "wp-parent", type }, "*")
 }
 
@@ -202,6 +222,11 @@ onUnmounted(listenPreviewStorage(window, () => frame.value, storageScope))
   margin: 0 auto;
   transition: max-width 0.3s ease;
   overflow: hidden;
+}
+
+.iframe-wrapper.pair {
+  padding: 8px;
+  box-sizing: border-box;
 }
 
 .iframe {

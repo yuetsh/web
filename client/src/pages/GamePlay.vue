@@ -21,7 +21,9 @@
             <template v-else>还没发布，只有作者和老师看得到</template>
           </div>
 
-          <GameFrame ref="frame" :code="game.code" empty-text="还没有发布的版本" @message="onGameMessage" />
+          <!-- 联机游戏：先开房间、凑齐两个人再玩（草稿和下架的作者、老师也能试） -->
+          <GameOnline v-if="online" :task-id="game.task_id" :code="game.code" @message="onGameMessage" />
+          <GameFrame v-else ref="frame" :code="game.code" empty-text="还没有发布的版本" @message="onGameMessage" />
 
           <div class="title-row">
             <h2>{{ game.title }}</h2>
@@ -38,7 +40,7 @@
           <p v-if="game.content" class="content">{{ game.content }}</p>
 
           <n-flex class="actions">
-            <n-button size="small" @click="restart">
+            <n-button v-if="!online" size="small" @click="restart">
               <template #icon><Icon icon="lucide:refresh-cw" /></template>
               重新开始
             </n-button>
@@ -220,6 +222,8 @@ import { useMessage } from "naive-ui"
 import { Icon } from "../icons"
 import { Game } from "../api"
 import GameFrame from "../components/game/GameFrame.vue"
+import GameOnline from "../components/game/GameOnline.vue"
+import { usesOnline } from "../utils/gameOnline"
 import GameReplayModal from "../components/game/GameReplayModal.vue"
 import { useGameTags } from "../composables/useGameTags"
 import { parseTime } from "../utils/helper"
@@ -246,6 +250,8 @@ const display = Number(route.params.display)
 const game = ref<GameDetail | null>(null)
 const failed = ref(false)
 const showReplay = ref(false)
+
+const online = computed(() => usesOnline(game.value?.code))
 
 const canReplay = computed(
   () => !!game.value && (game.value.is_owner || roleStaff.value || game.value.replay_public),

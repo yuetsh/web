@@ -449,6 +449,8 @@ let snapshotWaiter: ((dataUrl: string) => void) | null = null
 
 function onGameMessage(msg: GameMessage) {
   if ((msg.type === "error" || msg.type === "warning") && msg.message) {
+    // 联机游戏的两个预览会报同样的错，只留一条
+    if (gameIssues.value.some((i) => i.type === msg.type && i.message === msg.message)) return
     gameIssues.value.push({ type: msg.type, message: msg.message })
   } else if (msg.type === "cover" && msg.dataUrl) {
     latestCover.value = msg.dataUrl

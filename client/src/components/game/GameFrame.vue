@@ -1,5 +1,5 @@
 <template>
-  <div class="frame-box">
+  <div :class="['frame-box', { fill }]">
     <iframe
       v-if="doc"
       ref="frame"
@@ -15,13 +15,21 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue"
-import { PREVIEW_SANDBOX, buildPreviewDocument } from "../../utils/previewDocument"
+import { PREVIEW_SANDBOX, buildPreviewDocument, type OnlineSeat } from "../../utils/previewDocument"
 import type { GameCode } from "../../utils/type"
 
-// 只用来玩的游戏画面（游戏页、成长回放）：没有编辑器，固定 4:3。
-// runtime.js 发来的消息（started / error …）转成 message 事件
-const props = defineProps<{ code: GameCode | null; emptyText?: string }>()
-const emit = defineEmits<{ message: [msg: { type: string; message?: string; dataUrl?: string }] }>()
+export type GameMessage = { type: string; message?: string; dataUrl?: string; data?: unknown }
+
+// 只用来玩的游戏画面（游戏页、成长回放、联机）：没有编辑器，固定 4:3（fill 时铺满外框）。
+// runtime.js 发来的消息（started / error / online-send …）转成 message 事件
+const props = defineProps<{
+  code: GameCode | null
+  emptyText?: string
+  // 联机游戏里的这一方；不传是单机
+  online?: OnlineSeat | null
+  fill?: boolean
+}>()
+const emit = defineEmits<{ message: [msg: GameMessage] }>()
 
 const frame = useTemplateRef<HTMLIFrameElement>("frame")
 const frameKey = ref(0)
@@ -29,16 +37,37 @@ const frameKey = ref(0)
 const doc = computed(() => {
   const c = props.code
   if (!c || !(c.html || c.css || c.js)) return ""
-  return buildPreviewDocument({ html: c.html ?? "", css: c.css ?? "", js: c.js ?? "", game: true })
+  return buildPreviewDocument({
+    html: c.html ?? "",
+    css: c.css ?? "",
+    js: c.js ?? "",
+    game: true,
+    online: props.online,
+  })
 })
 
+// 新的 iframe 加载完（runtime.js 发 ready）之前要发给它的消息先存着，免得丢掉对手的第一步
+let ready = false
+let outbox: object[] = []
+
+function newFrame() {
+  ready = false
+  outbox = []
+  frameKey.value++
+}
+
 // 代码变了换一个新的 iframe（同一个 iframe 改 srcdoc 会进浏览器历史）
-watch(doc, () => frameKey.value++)
+watch(doc, newFrame)
 
 function onMessage(e: MessageEvent) {
   if (!frame.value || e.source !== frame.value.contentWindow) return
   const d = e.data
-  if (d && d.source === "wp-game" && typeof d.type === "string") emit("message", d)
+  if (!d || d.source !== "wp-game" || typeof d.type !== "string") return
+  if (d.type === "ready") {
+    ready = true
+    for (const msg of outbox.splice(0)) frame.value.contentWindow?.postMessage(msg, "*")
+  }
+  emit("message", d)
 }
 
 onMounted(() => window.addEventListener("message", onMessage))
@@ -46,8 +75,12 @@ onUnmounted(() => window.removeEventListener("message", onMessage))
 
 defineExpose({
   // 重新开始：换一个新的 iframe
-  restart() {
-    frameKey.value++
+  restart: newFrame,
+  // 发给游戏：snapshot、online-message、online-leave
+  post(type: string, extra: object = {}) {
+    const msg = { source: "wp-parent", type, ...extra }
+    if (ready && frame.value?.contentWindow) frame.value.contentWindow.postMessage(msg, "*")
+    else outbox.push(msg)
   },
 })
 </script>
@@ -61,6 +94,11 @@ defineExpose({
   background: #000;
   border-radius: 8px;
   overflow: hidden;
+}
+
+.frame-box.fill {
+  aspect-ratio: auto;
+  height: 100%;
 }
 
 .frame {
