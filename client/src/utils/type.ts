@@ -512,7 +512,8 @@ export interface GameDetail extends GameCard {
   takedown_reason: string | null
   appeal_at: string | null
   releases: GameRelease[]
-  badges: { key: string; label: string }[]
+  // auto：达到门槛自动发的；否则是老师颁发的
+  badges: { key: string; label: string; auto: boolean }[]
   code: GameCode | null
   my_rating: { stars: number; comment: string | null } | null
   played: boolean
@@ -524,6 +525,8 @@ export interface GameRating {
   comment: string | null
   helpful_count: number
   helped: boolean
+  // 作者拿过“金牌评测员”
+  top_reviewer: boolean
   mine: boolean
   created: string
   // 只有老师看得到每个人打的星

@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { all, get, run } from "../src/db"
 import { app } from "../src/app"
 import { config } from "../src/config"
+import { checkAllBadges } from "../src/services/gameBadges"
 import { createConversation, insertMessage } from "../src/services/prompt"
 import { client, freshDb, makeUser } from "./helpers"
 
@@ -249,7 +250,145 @@ describe("游戏：老师管理", () => {
     expect((await teacher("POST", `/api/game/${display}/badges`, { badge: "creative" })).status).toBe(200)
     expect((await teacher("POST", `/api/game/${display}/badges`, { badge: "creative" })).status).toBe(400)
     expect((await teacher("POST", `/api/game/${display}/badges`, { badge: "popular" })).status).toBe(422)
-    expect((await alice("GET", `/api/game/${display}`)).json.badges).toEqual([{ key: "creative", label: "最有创意" }])
+    expect((await alice("GET", `/api/game/${display}`)).json.badges).toEqual([
+      { key: "creative", label: "最有创意", auto: false },
+    ])
+  })
+})
+
+// 不走接口，直接给最新版塞一批玩过并打了分的人（登录很慢，造不了几十个客户端）
+function seedRatings(taskId: number, stars: number[], prefix: string) {
+  const release = get<{ id: number }>(
+    `SELECT id FROM game_releases WHERE task_id = $id ORDER BY version DESC LIMIT 1`,
+    { id: taskId },
+  )!
+  const ts = new Date().toISOString()
+  stars.forEach((n, i) => {
+    const uid = makeUser(`${prefix}${i}`)
+    run(`INSERT INTO game_plays (task_id, user_id, first_played, last_played) VALUES ($id, $uid, $ts, $ts)`, {
+      id: taskId,
+      uid,
+      ts,
+    })
+    run(
+      `INSERT INTO game_ratings (release_id, user_id, stars, created, modified) VALUES ($rid, $uid, $n, $ts, $ts)`,
+      { rid: release.id, uid, n, ts },
+    )
+  })
+  const sum = stars.reduce((a, b) => a + b, 0)
+  run(`UPDATE game_releases SET rating_sum = rating_sum + $sum, rating_count = rating_count + $n WHERE id = $id`, {
+    sum,
+    n: stars.length,
+    id: release.id,
+  })
+  run(
+    `UPDATE games SET rating_sum = rating_sum + $sum, rating_count = rating_count + $n,
+       play_count = play_count + $n WHERE task_id = $id`,
+    { sum, n: stars.length, id: taskId },
+  )
+}
+
+const badgeKeys = (json: any) => json.badges.map((b: any) => b.key)
+
+describe("游戏：自动徽章", () => {
+  test("百人玩过：第 100 个同学玩满 30 秒时发，作者自己玩不算", async () => {
+    const aliceId = makeUser("alice")
+    makeUser("bob")
+    const [alice, bob] = await Promise.all([client("alice"), client("bob")])
+    const { display, taskId, messageId } = await newGame(alice, aliceId)
+    await publish(alice, display, messageId)
+    run(`UPDATE games SET play_count = 99 WHERE task_id = $id`, { id: taskId })
+    await alice("POST", `/api/game/${display}/play`)
+    expect(badgeKeys((await alice("GET", `/api/game/${display}`)).json)).toEqual([])
+    expect((await bob("POST", `/api/game/${display}/play`)).json.play_count).toBe(100)
+    const page = (await bob("GET", `/api/game/${display}`)).json
+    expect(page.badges).toEqual([{ key: "hundred-players", label: "百人玩过", auto: true }])
+    expect(get(`SELECT user_id, awarded_by FROM game_badges`)).toEqual({ user_id: aliceId, awarded_by: null })
+    // 再玩不会重复发
+    run(`DELETE FROM game_plays`)
+    await bob("POST", `/api/game/${display}/play`)
+    expect(get<{ n: number }>(`SELECT COUNT(*) AS n FROM game_badges`)!.n).toBe(1)
+  })
+
+  test("好评如潮：最新版满 10 人且平均 4.5 星以上；拿到后分数掉了也不收回", async () => {
+    const aliceId = makeUser("alice")
+    makeUser("bob")
+    const [alice, bob] = await Promise.all([client("alice"), client("bob")])
+    const { display, taskId, messageId } = await newGame(alice, aliceId)
+    await publish(alice, display, messageId)
+    seedRatings(taskId, [5, 5, 5, 5, 4, 4, 4, 4, 5], "p")
+    await bob("POST", `/api/game/${display}/play`)
+    // 10 人，平均 4.4：不够
+    await bob("PUT", `/api/game/${display}/rating`, { stars: 3 })
+    expect(badgeKeys((await alice("GET", `/api/game/${display}`)).json)).toEqual([])
+    // 改成 4 星：平均 4.5，正好够
+    await bob("PUT", `/api/game/${display}/rating`, { stars: 4 })
+    expect(badgeKeys((await alice("GET", `/api/game/${display}`)).json)).toEqual(["acclaimed"])
+    await bob("PUT", `/api/game/${display}/rating`, { stars: 1 })
+    expect(badgeKeys((await alice("GET", `/api/game/${display}`)).json)).toEqual(["acclaimed"])
+  })
+
+  test("进步之星：新版比上一个发布版高 1 星以上，两版都要满 3 人", async () => {
+    const aliceId = makeUser("alice")
+    makeUser("bob")
+    const [alice, bob] = await Promise.all([client("alice"), client("bob")])
+    const { display, taskId, messageId } = await newGame(alice, aliceId)
+    await publish(alice, display, messageId)
+    seedRatings(taskId, [3, 3, 3], "v1-")
+    await alice("PUT", `/api/game/${display}/code`, { js: "new Phaser.Game({ v: 2 })" })
+    await alice("POST", `/api/game/${display}/releases`, { notes: "改好了", tags: ["catch"] })
+    await bob("POST", `/api/game/${display}/play`)
+    // 新版只有 bob 一个人打了 5 星：人数不够
+    await bob("PUT", `/api/game/${display}/rating`, { stars: 5 })
+    expect(badgeKeys((await alice("GET", `/api/game/${display}`)).json)).toEqual([])
+    // 新版 3 人平均 11/3 ≈ 3.67，比 3.0 高不到 1 星
+    seedRatings(taskId, [3, 3], "v2-")
+    await bob("PUT", `/api/game/${display}/rating`, { stars: 5 })
+    expect(badgeKeys((await alice("GET", `/api/game/${display}`)).json)).toEqual([])
+    // 再来 4、5、5 三个人：(5+3+3+4+5+5)/6 ≈ 4.17，比 3.0 高 1 星以上；下一次打分时发
+    seedRatings(taskId, [4, 5, 5], "v2b-")
+    await bob("PUT", `/api/game/${display}/rating`, { stars: 5, comment: "好多了" })
+    expect(badgeKeys((await alice("GET", `/api/game/${display}`)).json)).toEqual(["rising-star"])
+  })
+
+  test("金牌评测员：自己的留言累计被点 10 次“有用”，留言旁边显示", async () => {
+    const aliceId = makeUser("alice")
+    makeUser("bob")
+    makeUser("carol")
+    const [alice, bob, carol] = await Promise.all([client("alice"), client("bob"), client("carol")])
+    const { display, messageId } = await newGame(alice, aliceId)
+    await publish(alice, display, messageId)
+    await bob("POST", `/api/game/${display}/play`)
+    await bob("PUT", `/api/game/${display}/rating`, { stars: 4, comment: "跳得太低" })
+    const id = (await alice("GET", `/api/game/${display}/ratings`)).json.items[0].id
+    // 别的游戏里的留言也算：直接把这条记成已经有 9 次
+    run(`UPDATE game_ratings SET helpful_count = 9 WHERE id = $id`, { id })
+    expect((await alice("GET", `/api/game/${display}/ratings`)).json.items[0].top_reviewer).toBe(false)
+    expect((await carol("POST", `/api/game/ratings/${id}/helpful`)).json.helpful_count).toBe(10)
+    const item = (await alice("GET", `/api/game/${display}/ratings`)).json.items[0]
+    expect(item).toMatchObject({ username: "bob", top_reviewer: true })
+    expect(get(`SELECT task_id, badge FROM game_badges`)).toEqual({ task_id: null, badge: "top-reviewer" })
+    // 玩家徽章不显示在游戏上；取消“有用”也不收回
+    expect(badgeKeys((await alice("GET", `/api/game/${display}`)).json)).toEqual([])
+    await carol("POST", `/api/game/ratings/${id}/helpful`)
+    expect((await alice("GET", `/api/game/${display}/ratings`)).json.items[0].top_reviewer).toBe(true)
+  })
+
+  test("补发：门槛之前已经达标的游戏和人", async () => {
+    const aliceId = makeUser("alice")
+    const alice = await client("alice")
+    const { display, taskId, messageId } = await newGame(alice, aliceId)
+    await publish(alice, display, messageId)
+    seedRatings(taskId, Array(10).fill(5), "p")
+    run(`UPDATE games SET play_count = 120 WHERE task_id = $id`, { id: taskId })
+    run(`UPDATE game_ratings SET helpful_count = 10, comment = '好玩' WHERE user_id = (SELECT id FROM users WHERE username = 'p0')`)
+    checkAllBadges()
+    checkAllBadges()
+    expect(all(`SELECT badge FROM game_badges ORDER BY badge`).map((r: any) => r.badge)).toEqual([
+      "acclaimed",
+      "hundred-players",
+      "top-reviewer",
+    ])
   })
 })
 

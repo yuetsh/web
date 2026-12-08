@@ -141,7 +141,18 @@ AI 只写代码、产不出图片和声音，所以素材有三个来源，都�
 - **玩家徽章**：其他玩家可以给留言点“有用”，留言常被点有用的学生得“金牌评测员”，鼓励认真给反馈
 - **防刷**：游玩次数只算不同的人；玩超过 30 秒才算一次游玩；只有玩过的人能打分；星级对老师实名，老师能看出互刷
 
-待定：各徽章的门槛、“热门”和榜单的排序规则。虚拟币（赚金币换头像框、素材）以后再考虑。
+自动徽章的门槛（2026-12-08 定，代码在 `services/gameBadges.ts`）：
+
+| 徽章 | 发给 | 门槛 |
+| --- | --- | --- |
+| 百人玩过 | 游戏 | 100 位不同的同学玩满 30 秒（作者自己不算） |
+| 好评如潮 | 游戏 | 最新版至少 10 人打分，平均 4.5 星以上 |
+| 进步之星 | 游戏 | 最新版比上一个发布版平均高 1 星以上，两版都至少 3 人打分；按门槛发，不是只发给“提高最多”的一个 |
+| 金牌评测员 | 玩家 | 自己的留言累计被点 10 次“有用” |
+
+在玩满 30 秒、打分、点“有用”时顺手检查，拿到就不收回。门槛定下或改低后，`bun scripts/award-game-badges.ts` 给之前已经达标的补发。
+
+待定：“热门”和榜单的排序规则。虚拟币（赚金币换头像框、素材）以后再考虑。
 
 ## 老师管理
 
@@ -355,7 +366,7 @@ CREATE INDEX IF NOT EXISTS game_log_created ON game_log (created);
 | 老师 | `GET /game/admin/reports`、`POST /game/admin/reports/:id/resolve` | 举报列表、处理 |
 | 老师 | `GET /game/admin/log`、`GET /game/admin/summary` | 操作记录；侧栏数字提醒（待处理举报 + 申请数） |
 
-实现时另加了：`GET /game/tags`（标签列表）、`GET /game/:display/workspace`（作者工作台的当前代码）、`GET /game/:display/releases/:version`（某一版的代码）、`GET /game/admin/takedowns`（被下架的游戏，申请重新上架的排前面）。固定标签：平台跳跃、射击、迷宫、躲避、接东西、跑酷、益智、冒险、双人、反应、其他，发布时选一到两个。徽章暂时只有老师颁发的“最有创意”“最佳更新”，自动徽章等门槛定了再加。代码在 `server/src/routes/game.ts`，测试在 `server/tests/game.test.ts`。
+实现时另加了：`GET /game/tags`（标签列表）、`GET /game/:display/workspace`（作者工作台的当前代码）、`GET /game/:display/releases/:version`（某一版的代码）、`GET /game/admin/takedowns`（被下架的游戏，申请重新上架的排前面）。固定标签：平台跳跃、射击、迷宫、躲避、接东西、跑酷、益智、冒险、双人、反应、其他，发布时选一到两个。徽章有老师颁发的“最有创意”“最佳更新”和四个自动徽章（见“游戏市场与奖励”）。代码在 `server/src/routes/game.ts`，测试在 `server/tests/game.test.ts`。
 
 ### 要改的现有代码
 
@@ -371,7 +382,7 @@ CREATE INDEX IF NOT EXISTS game_log_created ON game_log (created);
 
 还没做的：
 
-- [ ] 自动徽章（百人玩过、好评如潮、进步之星、金牌评测员）的门槛
+- [x] 自动徽章（百人玩过、好评如潮、进步之星、金牌评测员），2026-12-08
 - [ ] 学生上传的图片用在游戏里：Caddy 给 `/media` 加 CORS 头
 - [ ] 联机（第二期）
 

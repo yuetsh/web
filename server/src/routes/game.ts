@@ -21,6 +21,7 @@ import {
   type Env,
 } from "../http"
 import { deleteTask } from "../services/cascade"
+import { BADGES, TEACHER_BADGES, checkPlayBadges, checkRatingBadges, checkReviewerBadge, type TeacherBadge } from "../services/gameBadges"
 import { complete, llmConfigured } from "../services/llm"
 import { buildPromptRounds, getActiveConversation, type MessageRow } from "../services/prompt"
 import { mediaPath } from "./files"
@@ -44,10 +45,6 @@ export const GAME_TAGS = {
 } as const
 type Tag = keyof typeof GAME_TAGS
 const TAG_KEYS = Object.keys(GAME_TAGS) as [Tag, ...Tag[]]
-
-// 老师颁发的徽章；按人气、进步自动发的徽章门槛还没定
-export const TEACHER_BADGES = { creative: "最有创意", "best-update": "最佳更新" } as const
-type TeacherBadge = keyof typeof TEACHER_BADGES
 
 // 评分人数不到这么多时大厅不显示分数（作者和老师照常能看）
 const MIN_RATINGS = 3
@@ -452,6 +449,7 @@ game.post("/ratings/:id/helpful", (c) => {
       d: had ? -1 : 1,
       id: r.id,
     })
+    if (!had) checkReviewerBadge(r.user_id)
     return { helped: !had, helpful_count: r.helpful_count + (had ? -1 : 1) }
   })
   return c.json(result)
@@ -721,10 +719,10 @@ game.get("/:display", (c) => {
       rating: averageOf(r.rating_sum, r.rating_count, full),
       rating_count: r.rating_count,
     })),
-    badges: all<{ badge: TeacherBadge }>(
-      `SELECT badge FROM game_badges WHERE task_id = $id ORDER BY created`,
+    badges: all<{ badge: string; awarded_by: number | null }>(
+      `SELECT badge, awarded_by FROM game_badges WHERE task_id = $id ORDER BY created, id`,
       { id: g.id },
-    ).map((b) => ({ key: b.badge, label: TEACHER_BADGES[b.badge] ?? b.badge })),
+    ).map((b) => ({ key: b.badge, label: BADGES[b.badge] ?? b.badge, auto: b.awarded_by === null })),
     code,
     my_rating: mine,
     played,
@@ -767,7 +765,9 @@ game.get("/:display/ratings", (c) => {
   })!.n
   const rows = all(
     `SELECT r.id, r.user_id, r.stars, r.comment, r.helpful_count, r.modified, u.username,
-       EXISTS (SELECT 1 FROM game_rating_helpful h WHERE h.rating_id = r.id AND h.user_id = $me) AS helped
+       EXISTS (SELECT 1 FROM game_rating_helpful h WHERE h.rating_id = r.id AND h.user_id = $me) AS helped,
+       EXISTS (SELECT 1 FROM game_badges b
+               WHERE b.user_id = r.user_id AND b.badge = 'top-reviewer' AND b.task_id IS NULL) AS top_reviewer
      FROM game_ratings r JOIN users u ON u.id = r.user_id
      WHERE ${where}
      ORDER BY r.helpful_count DESC, r.modified DESC, r.id DESC LIMIT $limit OFFSET $offset`,
@@ -780,6 +780,7 @@ game.get("/:display/ratings", (c) => {
       comment: r.comment,
       helpful_count: r.helpful_count,
       helped: bool(r.helped),
+      top_reviewer: bool(r.top_reviewer),
       mine: r.user_id === user.id,
       created: r.modified,
       ...(staff ? { stars: r.stars } : {}),
@@ -841,6 +842,7 @@ game.post("/:display/play", (c) => {
       ts,
     })
     run(`UPDATE games SET play_count = play_count + 1 WHERE task_id = $id`, { id: g.id })
+    checkPlayBadges(g.id)
     return true
   })
   return c.json({ counted, play_count: g.play_count + (counted ? 1 : 0) })
@@ -902,6 +904,7 @@ game.put("/:display/rating", async (c) => {
       `UPDATE games SET rating_sum = rating_sum + $d_sum, rating_count = rating_count + $d_count WHERE task_id = $id`,
       { ...params, id: g.id },
     )
+    checkRatingBadges(g.id)
     return get<{ rating_sum: number; rating_count: number }>(
       `SELECT rating_sum, rating_count FROM games WHERE task_id = $id`,
       { id: g.id },

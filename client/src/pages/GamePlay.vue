@@ -25,8 +25,8 @@
 
           <div class="title-row">
             <h2>{{ game.title }}</h2>
-            <span v-for="b in game.badges" :key="b.key" class="badge">
-              <Icon icon="lucide:award" :width="13" />{{ b.label }}
+            <span v-for="b in game.badges" :key="b.key" class="badge" :title="BADGE_HINTS[b.key] ?? '老师颁发'">
+              <Icon :icon="b.auto ? 'lucide:trophy' : 'lucide:award'" :width="13" />{{ b.label }}
             </span>
           </div>
           <div class="meta">
@@ -146,6 +146,9 @@
               <li v-for="c in comments" :key="c.id">
                 <div class="c-head">
                   <b>{{ c.username }}</b>
+                  <span v-if="c.top_reviewer" class="reviewer" :title="BADGE_HINTS['top-reviewer']">
+                    <Icon icon="lucide:award" :width="12" />金牌评测员
+                  </span>
                   <span v-if="c.stars" class="c-stars">★{{ c.stars }}</span>
                   <span class="time">{{ parseTime(c.created, "M月D日") }}</span>
                 </div>
@@ -224,6 +227,13 @@ import { roleStaff } from "../store/user"
 import type { GameDetail, GameRating } from "../utils/type"
 
 const TEACHER_BADGES = { creative: "最有创意", "best-update": "最佳更新" } as const
+// 自动徽章怎么拿到的，鼠标停在徽章上显示；门槛和后端 services/gameBadges.ts 一致
+const BADGE_HINTS: Record<string, string> = {
+  "hundred-players": "100 位同学玩过",
+  acclaimed: "最新版有 10 人以上打分，平均 4.5 星以上",
+  "rising-star": "新版比上一版高了 1 星以上",
+  "top-reviewer": "留言一共被同学点了 10 次“有用”",
+}
 // 玩满这么久才算玩过（后端只记人数，靠这里计时）
 const PLAY_SECONDS = 30
 
@@ -635,6 +645,14 @@ h3 {
   align-items: baseline;
   gap: 8px;
   font-size: 13px;
+}
+
+.reviewer {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--wp-warn);
+  font-size: 12px;
 }
 
 .c-stars {
