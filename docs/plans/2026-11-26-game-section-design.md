@@ -152,7 +152,13 @@ AI 只写代码、产不出图片和声音，所以素材有三个来源，都�
 
 在玩满 30 秒、打分、点“有用”时顺手检查，拿到就不收回。门槛定下或改低后，`bun scripts/award-game-badges.ts` 给之前已经达标的补发。
 
-待定：“热门”和榜单的排序规则。虚拟币（赚金币换头像框、素材）以后再考虑。
+排序规则（2026-12-08 确认，代码在 `routes/game.ts` 的 `GET /game/hall` 和 `GET /game/leaderboard`）：
+
+- **热门**：最近 7 天新增玩家多的排前面，一样多时看总玩家数，再看最近发布的时间
+- **好评**：至少 3 人打分（和显示分数的门槛一样），按最新版平均分，一样时人数多的排前面
+- **周榜 / 月榜**：最近 7 / 30 天新增玩家最多的前 20 个游戏，只算在大厅里的
+
+虚拟币（赚金币换头像框、素材）以后再考虑。
 
 ## 老师管理
 
@@ -314,7 +320,7 @@ CREATE INDEX IF NOT EXISTS game_reports_user ON game_reports (user_id);
 CREATE INDEX IF NOT EXISTS game_reports_resolver ON game_reports (resolved_by) WHERE resolved_by IS NOT NULL;
 CREATE INDEX IF NOT EXISTS game_reports_pending ON game_reports (created) WHERE resolved_at IS NULL;
 
--- 徽章：自动发的 awarded_by 为 NULL；门槛待定
+-- 徽章：自动发的 awarded_by 为 NULL；门槛见“游戏市场与奖励”
 CREATE TABLE IF NOT EXISTS game_badges (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
