@@ -4,7 +4,7 @@ import { app } from "../src/app"
 import { config } from "../src/config"
 import { all, run } from "../src/db"
 import { upgrade, websocket, type WsData } from "../src/ws"
-import { MAX_DATA_CHARS, MAX_PER_SECOND, resetRooms } from "../src/gameRooms"
+import { MAX_DATA_CHARS, MAX_PER_SECOND, SILENT_MS, dropSilent, resetRooms } from "../src/gameRooms"
 import { client, freshDb, makeTask, makeUser } from "./helpers"
 
 // 假的模型接口：每段之间停一下，方便测试中途断开
@@ -349,6 +349,40 @@ describe("游戏联机房间", () => {
     expect(got).toBeLessThanOrEqual(MAX_PER_SECOND - 1)
     expect(got).toBeGreaterThan(0)
     alice.ws.close()
+    bob.ws.close()
+  })
+
+  test("心跳：ping 回 pong，不算限速；太久没消息的连接被关掉，对手收到离开", async () => {
+    resetRooms()
+    const { join } = await gameSetup()
+    const alice = (await join("alice"))!
+    const bob = (await join("bob"))!
+    send(alice, { type: "create" })
+    const { room } = await alice.next("waiting")
+    send(bob, { type: "join", room })
+    await bob.next("start")
+
+    await Bun.sleep(1005 - (Date.now() % 1000))
+    for (let i = 0; i < MAX_PER_SECOND + 5; i++) send(alice, { type: "ping" })
+    await alice.next("pong")
+    send(alice, { type: "send", data: "hi" })
+    expect((await bob.next("message")).data).toBe("hi")
+    expect(alice.msgs.filter((m) => m.type === "pong")).toHaveLength(MAX_PER_SECOND + 5)
+    expect(alice.msgs.filter((m) => m.type === "error")).toEqual([])
+
+    // alice 之后再没发过消息，bob 过一会儿发了心跳
+    await Bun.sleep(200)
+    send(bob, { type: "ping" })
+    await bob.next("pong")
+    const closed = new Promise((r) => (alice.ws.onclose = r))
+    // 都还没到期限
+    dropSilent(Date.now() + SILENT_MS - 1000)
+    await Bun.sleep(50)
+    expect(bob.msgs.filter((m) => m.type === "left")).toEqual([])
+    // 拨到 bob 的心跳之后差 100 毫秒到期限：alice 已经超了，bob 还没有
+    dropSilent(Date.now() + SILENT_MS - 100)
+    expect((await bob.next("left")).name).toBe("alice")
+    await closed
     bob.ws.close()
   })
 })

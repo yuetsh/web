@@ -14,6 +14,9 @@ const ROOM_SIZE = 2
 export const MAX_DATA_CHARS = 4 * 1024
 // 每个连接每秒最多发这么多条，超出的丢掉并提示一次
 export const MAX_PER_SECOND = 20
+// 客户端每 20 秒发一次心跳；这么久什么都没收到就当它断了（中途被网络掐断时 TCP 不会告诉我们），
+// 关掉它，房间散掉，对手能马上知道。留得宽一些：后台标签页的定时器可能被浏览器拖到一分钟一次
+export const SILENT_MS = 90 * 1000
 
 interface Room {
   id: string
@@ -147,6 +150,15 @@ export function roomMessage(ws: WS, msg: any) {
       if (!room || room.players.length < ROOM_SIZE) return
       for (const p of room.players) send(p, { type: "restart", by: user.username })
       return
+    }
+  }
+}
+
+// 关掉太久没消息的联机连接（index.ts 定时调用）；close 回调里照常离开房间
+export function dropSilent(now = Date.now()) {
+  for (const lobby of lobbies.values()) {
+    for (const ws of lobby) {
+      if (now - ws.data.lastSeen > SILENT_MS) ws.terminate()
     }
   }
 }

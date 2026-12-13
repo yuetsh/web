@@ -39,6 +39,8 @@ export interface WsData {
   // 联机：所在的房间，和这一秒发了几条（限速）
   roomId: string | null
   rate: { second: number; count: number }
+  // 最近一次收到这个连接的消息（含心跳）的时间，Date.now()；联机用它找出已经断了的连接
+  lastSeen: number
 }
 
 type WS = ServerWebSocket<WsData>
@@ -87,6 +89,7 @@ export async function upgrade(
       guidanceHistory: [],
       roomId: null,
       rate: { second: 0, count: 0 },
+      lastSeen: Date.now(),
     },
   })
   return ok ? undefined : new Response("Upgrade failed", { status: 400 })
@@ -275,6 +278,13 @@ export const websocket: WebSocketHandler<WsData> = {
     try {
       data = JSON.parse(String(raw))
     } catch {
+      return
+    }
+    ws.data.lastSeen = Date.now()
+    // 客户端心跳（utils/socket.ts）：中间的网络设备不会掐掉安静太久的连接，客户端也能发现连接断了。
+    // 不算联机限速，AI 回复中也照回
+    if (data?.type === "ping") {
+      send(ws, { type: "pong" })
       return
     }
     if (ws.data.kind === "room") {

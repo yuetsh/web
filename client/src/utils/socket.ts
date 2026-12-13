@@ -3,6 +3,11 @@ import { getRefreshToken, refreshAccessToken, wsUrl } from "../token"
 const MAX_DELAY_MS = 30_000
 // 连续这么多次没连上就放弃，让用户刷新页面
 const MAX_FAILURES = 6
+// 心跳：每隔这么久发一个 ping，服务器回 pong。连接上一直有数据，机房到服务器之间的网络设备就不会把
+// 安静太久的连接悄悄掐掉；被掐掉了浏览器自己也不知道（不会触发 onclose），发出去的东西就没了
+const PING_INTERVAL_MS = 20_000
+// 发了 ping 这么久还什么都没收到，就当连接断了，按断线处理（重连、联机房间散掉）
+const PONG_TIMEOUT_MS = 10_000
 
 interface Handlers {
   onOpen?: () => void
@@ -21,6 +26,8 @@ export class ReconnectingSocket {
   private seq = 0
   private timer: ReturnType<typeof setTimeout> | undefined
   private failures = 0
+  private pingTimer: ReturnType<typeof setInterval> | undefined
+  private pongTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(private handlers: Handlers) {}
 
@@ -34,6 +41,7 @@ export class ReconnectingSocket {
   close() {
     this.seq++
     clearTimeout(this.timer)
+    this.stopHeartbeat()
     const ws = this.ws
     this.ws = null
     ws?.close()
@@ -56,14 +64,25 @@ export class ReconnectingSocket {
       if (socket !== this.ws) return
       opened = true
       this.failures = 0
+      this.startHeartbeat(socket, () => dropped())
       this.handlers.onOpen?.()
     }
     socket.onmessage = (event) => {
-      if (socket === this.ws) this.handlers.onMessage(JSON.parse(event.data))
+      if (socket !== this.ws) return
+      // 收到任何消息都说明连接还活着
+      clearTimeout(this.pongTimer)
+      this.pongTimer = undefined
+      const data = JSON.parse(event.data)
+      if (data?.type === "pong") return
+      this.handlers.onMessage(data)
     }
-    socket.onclose = async () => {
+    // 服务器关了连接，或者心跳发现连接断了
+    const dropped = async () => {
       if (socket !== this.ws) return
       this.ws = null
+      this.stopHeartbeat()
+      // 心跳超时时连接可能还没关（关闭握手要等对面），不等它
+      socket.close()
       this.handlers.onDrop?.()
       if (++this.failures > MAX_FAILURES || !getRefreshToken()) {
         this.handlers.onGiveUp?.()
@@ -76,5 +95,21 @@ export class ReconnectingSocket {
         if (seq === this.seq) this.open(seq)
       }, delay)
     }
+    socket.onclose = dropped
+  }
+
+  private startHeartbeat(socket: WebSocket, onTimeout: () => void) {
+    this.stopHeartbeat()
+    this.pingTimer = setInterval(() => {
+      if (socket !== this.ws || socket.readyState !== WebSocket.OPEN) return
+      socket.send('{"type":"ping"}')
+      this.pongTimer ??= setTimeout(onTimeout, PONG_TIMEOUT_MS)
+    }, PING_INTERVAL_MS)
+  }
+
+  private stopHeartbeat() {
+    clearInterval(this.pingTimer)
+    clearTimeout(this.pongTimer)
+    this.pingTimer = this.pongTimer = undefined
   }
 }
