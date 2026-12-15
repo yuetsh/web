@@ -9,13 +9,14 @@
       :srcdoc="doc"
       title="游戏"
     ></iframe>
-    <div v-else class="empty">{{ emptyText }}</div>
+    <div v-else class="empty">{{ hasCode ? "游戏加载中…" : emptyText }}</div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue"
 import { PREVIEW_SANDBOX, buildPreviewDocument, type OnlineSeat } from "../../utils/previewDocument"
+import { gameRuntimeReady, loadGameRuntime } from "../../utils/gameRuntime"
 import type { GameCode } from "../../utils/type"
 
 export type GameMessage = { type: string; message?: string; dataUrl?: string; data?: unknown }
@@ -34,9 +35,17 @@ const emit = defineEmits<{ message: [msg: GameMessage] }>()
 const frame = useTemplateRef<HTMLIFrameElement>("frame")
 const frameKey = ref(0)
 
+const hasCode = computed(() => {
+  const c = props.code
+  return !!c && !!(c.html || c.css || c.js)
+})
+
+// Phaser 等脚本加载完才生成文档（见 utils/gameRuntime.ts）
+loadGameRuntime()
+
 const doc = computed(() => {
   const c = props.code
-  if (!c || !(c.html || c.css || c.js)) return ""
+  if (!c || !hasCode.value || !gameRuntimeReady.value) return ""
   return buildPreviewDocument({
     html: c.html ?? "",
     css: c.css ?? "",

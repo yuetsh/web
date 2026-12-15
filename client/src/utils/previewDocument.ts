@@ -4,6 +4,9 @@ export const PREVIEW_SANDBOX =
   "allow-scripts allow-modals allow-forms allow-popups allow-pointer-lock"
 
 import { storageShim, type PreviewStorage } from "./previewStorage"
+import { gameScriptTag } from "./gameRuntime"
+// 内联进预览：预览 iframe 是“无源”页面用不上缓存，用 <link> 的话每个预览都要重新下载
+import normalizeCss from "../styles/normalize.min.css?raw"
 
 interface PreviewDocumentOptions {
   html: string
@@ -24,19 +27,17 @@ export interface OnlineSeat {
   players: string[]
 }
 
-// 改了 public/game 下的脚本就改这个版本号，浏览器才不会用缓存里的旧文件
-const GAME_RUNTIME_VERSION = "2"
-
 // 名字是用户起的，< 要转义，免得写出 </script>
 const onlineScript = (seat: OnlineSeat) =>
   `<script>window.__WP_ONLINE=${JSON.stringify(seat).replace(/</g, "\\u003c")}<\/script>`
 
-const GAME_HEAD = `<style>html,body{margin:0;height:100%;overflow:hidden;background:#000}</style>
-    <script src="/game/vendor/phaser-4.2.1.min.js"><\/script>
-    <script src="/game/vendor/zzfx-1.4.0.min.js"><\/script>
-    {{ONLINE}}
-    <script src="/game/assets.js?v=${GAME_RUNTIME_VERSION}"><\/script>
-    <script src="/game/runtime.js?v=${GAME_RUNTIME_VERSION}"><\/script>`
+// 脚本先用 loadGameRuntime() 加载好（utils/gameRuntime.ts），这里内联进去
+const gameHead = (online?: OnlineSeat | null) => `<style>html,body{margin:0;height:100%;overflow:hidden;background:#000}</style>
+    ${gameScriptTag(0)}
+    ${gameScriptTag(1)}
+    ${online ? onlineScript(online) : ""}
+    ${gameScriptTag(2)}
+    ${gameScriptTag(3)}`
 
 export function buildPreviewDocument({
   html,
@@ -55,9 +56,9 @@ export function buildPreviewDocument({
     <title>预览</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     ${assetBaseUrl ? `<base href="${assetBaseUrl}">` : ""}
-    ${game ? GAME_HEAD.replace("{{ONLINE}}", () => (online ? onlineScript(online) : "")) : ""}
+    ${game ? gameHead(online) : ""}
     <!-- normalize 要在学生的样式前面，否则同样写法的规则（body、h1 的边距等）会被它盖掉 -->
-    <link rel="stylesheet" href="/normalize.min.css" />
+    <style>${normalizeCss}</style>
     <style>${css}</style>
   </head>
   <body>

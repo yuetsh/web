@@ -1,3 +1,5 @@
+// 最先引入，排在所有样式前面（原来在 index.html 里；预览也内联它，见 utils/previewDocument.ts）
+import "./styles/normalize.min.css"
 import { createApp } from "vue"
 import { create } from "naive-ui"
 import App from "./App.vue"

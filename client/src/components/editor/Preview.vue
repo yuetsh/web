@@ -52,6 +52,7 @@ import {
 } from "../../utils/previewStorage"
 import { user } from "../../store/user"
 import { usesOnline } from "../../utils/gameOnline"
+import { gameRuntimeReady, loadGameRuntime } from "../../utils/gameRuntime"
 import type { GameCode } from "../../utils/type"
 import GamePair from "../game/GamePair.vue"
 
@@ -138,6 +139,11 @@ const pair = useTemplateRef<{ post: (type: string) => void }>("pair")
 // 按“后退”就成了在预览里倒退，而不是离开页面
 const frameKey = ref(0)
 function preview() {
+  // 游戏要等 Phaser 等脚本加载完（见 utils/gameRuntime.ts），加载完再来一次
+  if (props.game && !gameRuntimeReady.value) {
+    loadGameRuntime().then(preview)
+    return
+  }
   onlineMode.value = !!props.game && usesOnline({ html: props.html, js: props.js })
   pairCode.value = { html: props.html, css: props.css, js: props.js }
   previewContent.value = onlineMode.value ? "" : getContent()
