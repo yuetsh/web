@@ -71,23 +71,14 @@ export const GUIDANCE_SYSTEM_PROMPT = `你是一个提示词写作教练。学�
 7. 如果回复以 [READY] 开头，[READY] 不要加粗，必须保持原始文本
 8. 不要生成任何代码`
 
-// 走火山方舟（ARK）接口的模型
-const ARK_MODELS = new Set(["doubao-seed-2-1-lite-260915"])
-
-// 客户端可选的模型；不认识的（比如浏览器里存着改版前的模型名）一律换成默认模型
-export function chatModel(model?: string) {
-  return model && (model === config.llmModel || ARK_MODELS.has(model)) ? model : config.llmModel
-}
-
 export interface ChatMessage {
   role: "system" | "user" | "assistant"
   content: string
 }
 
 // DeepSeek（deepseek-flash）默认先思考再回答，思考的内容在 reasoning_content 里，也算输出 token；
-// 思考模式下 temperature 不起作用。thinking 只发给 DeepSeek，豆包不传
+// 思考模式下 temperature 不起作用
 interface CompletionOptions {
-  model?: string
   stream: boolean
   thinking?: boolean
   maxTokens?: number
@@ -103,19 +94,17 @@ const STREAM_MAX_MS = 15 * 60_000
 export const llmConfigured = () => !!config.llmApiKey
 
 function buildRequest(messages: ChatMessage[], opts: CompletionOptions) {
-  const model = opts.model || config.llmModel
-  const ark = ARK_MODELS.has(model)
   const body: Record<string, unknown> = {
-    model,
+    model: config.llmModel,
     messages,
     stream: opts.stream,
   }
-  if (!ark && opts.thinking !== undefined) body.thinking = { type: opts.thinking ? "enabled" : "disabled" }
+  if (opts.thinking !== undefined) body.thinking = { type: opts.thinking ? "enabled" : "disabled" }
   if (opts.maxTokens) body.max_tokens = opts.maxTokens
   if (opts.temperature !== undefined) body.temperature = opts.temperature
-  const apiKey = ark ? config.arkApiKey : config.llmApiKey
+  const apiKey = config.llmApiKey
   if (!apiKey) throw new Error("未配置模型接口密钥")
-  const baseUrl = (ark ? config.arkBaseUrl : config.llmBaseUrl).replace(/\/$/, "")
+  const baseUrl = config.llmBaseUrl.replace(/\/$/, "")
   const signals = [AbortSignal.timeout(opts.timeoutMs ?? 120_000)]
   if (opts.signal) signals.push(opts.signal)
   return fetch(`${baseUrl}/chat/completions`, {
@@ -138,7 +127,7 @@ async function ensureOk(res: Response) {
 // 读取 OpenAI 兼容接口的 SSE 流，逐段产出文本
 async function* streamCompletion(
   messages: ChatMessage[],
-  { model, thinking, signal }: { model?: string; thinking?: boolean; signal?: AbortSignal },
+  { thinking, signal }: { thinking?: boolean; signal?: AbortSignal },
 ): AsyncGenerator<string> {
   // 带思考的模型生成整页代码可能超过两分钟，只要一直有数据就不该中断
   const idle = new AbortController()
@@ -151,7 +140,6 @@ async function* streamCompletion(
   if (signal) signals.push(signal)
   try {
     const res = await buildRequest(messages, {
-      model,
       stream: true,
       thinking,
       signal: AbortSignal.any(signals),
@@ -302,7 +290,6 @@ export function gamePrompt() {
 // game 是游戏板块，用游戏的提示词
 export function streamChat(
   history: ChatMessage[],
-  model?: string,
   signal?: AbortSignal,
   brief?: string | null,
   game = false,
@@ -310,7 +297,6 @@ export function streamChat(
   const base = game ? gamePrompt() : SYSTEM_PROMPT
   const system = brief ? `${base}\n\n${BRIEF_RULES}\n\n${brief}` : base
   return streamCompletion([{ role: "system", content: system }, ...trimHistory(history)], {
-    model: chatModel(model),
     thinking: true,
     signal,
   })
@@ -326,10 +312,9 @@ export function streamGuidance(history: ChatMessage[], context: string, signal?:
 
 export async function complete(
   messages: ChatMessage[],
-  opts: { model?: string; thinking?: boolean; maxTokens?: number; temperature?: number; timeoutMs?: number } = {},
+  opts: { thinking?: boolean; maxTokens?: number; temperature?: number; timeoutMs?: number } = {},
 ): Promise<string> {
   const res = await buildRequest(messages, {
-    model: opts.model ?? config.llmModel,
     stream: false,
     thinking: opts.thinking,
     maxTokens: opts.maxTokens,

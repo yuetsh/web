@@ -144,7 +144,6 @@
 </template>
 <script lang="ts" setup>
 import { computed, h, onUnmounted, ref, toRef, useTemplateRef, watch } from "vue"
-import { useStorage } from "@vueuse/core"
 import type { RouteLocationRaw } from "vue-router"
 import { NCode, useDialog, useMessage } from "naive-ui"
 import { Icon } from "../../icons"
@@ -434,9 +433,6 @@ function clear() {
   })
 }
 
-// 和 PromptPanel 里的模型选择是同一个存储
-const model = useStorage("prompt-model", "deepseek-flash")
-
 // ── 游戏：预览里的报错、封面 ──
 
 type GameMessage = { type: string; message?: string; dataUrl?: string }
@@ -488,7 +484,7 @@ defineExpose({
   // 页面自己发提示词（自由创作的“用这个主题生成”）
   async send(text: string) {
     await beforeSend()
-    sendPrompt(text, model.value)
+    sendPrompt(text)
   },
   // 页面用来放入示例代码，或自由创作从服务器读到的作品
   setCode(c: Code) {

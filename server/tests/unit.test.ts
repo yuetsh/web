@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { pyRound, pySum } from "../src/services/pyround"
 import {
-  chatModel,
   extractCode,
   gamePrompt,
   parseGuidanceResponse,
@@ -91,7 +90,7 @@ test("CSV 转义", () => {
 })
 
 describe("streamChat", () => {
-  test("不认识的模型换成默认模型，最后一行没有换行也能读到；生成代码开思考，引导不开", async () => {
+  test("用配置里的模型，最后一行没有换行也能读到；生成代码开思考，引导不开", async () => {
     let model = ""
     let thinking: unknown
     const server = Bun.serve({
@@ -120,7 +119,7 @@ describe("streamChat", () => {
     Object.assign(config, { llmApiKey: "k", llmBaseUrl: `http://localhost:${server.port}` })
     try {
       let out = ""
-      for await (const s of streamChat([{ role: "user", content: "hi" }], "deepseek-v4-flash-thinking")) out += s
+      for await (const s of streamChat([{ role: "user", content: "hi" }])) out += s
       expect(out).toBe("你好世界")
       expect(model).toBe(config.llmModel)
       expect(thinking).toEqual({ type: "enabled" })
@@ -132,12 +131,6 @@ describe("streamChat", () => {
     }
   })
 
-  test("chatModel 只放行配置里的模型", () => {
-    expect(chatModel("doubao-seed-2-1-lite-260915")).toBe("doubao-seed-2-1-lite-260915")
-    expect(chatModel(config.llmModel)).toBe(config.llmModel)
-    expect(chatModel("gpt-5")).toBe(config.llmModel)
-    expect(chatModel("")).toBe(config.llmModel)
-  })
 })
 
 test("trimHistory 只留最近 20 条，旧回复的代码换成占位", () => {

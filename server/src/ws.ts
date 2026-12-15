@@ -138,7 +138,6 @@ async function streamToClient(ws: WS, chunks: AsyncIterable<string>) {
 async function handlePrompt(ws: WS, data: any) {
   if ((data.type ?? "message") === "new_conversation") return
   const prompt = String(data.content ?? "").trim()
-  const model = String(data.model ?? "")
   if (!prompt) return
 
   const userMessageId = insertMessage({
@@ -159,7 +158,7 @@ async function handlePrompt(ws: WS, data: any) {
       const game = get<{ task_type: string }>(`SELECT task_type FROM tasks WHERE id = $id`, {
         id: ws.data.taskId,
       })?.task_type === "game"
-      full = await streamToClient(ws, streamChat(history, model, ws.data.abort.signal, brief, game))
+      full = await streamToClient(ws, streamChat(history, ws.data.abort.signal, brief, game))
     } catch (e) {
       // 客户端自己断开导致的中止不算出错
       if (!ws.data.closed) send(ws, { type: "error", content: userFacingError(e) })

@@ -105,8 +105,8 @@ export function disconnectPrompt() {
   _codeSink = null
 }
 
-export function sendPrompt(content: string, model: string = "") {
-  if (!socket.send({ type: "message", content, model })) return
+export function sendPrompt(content: string) {
+  if (!socket.send({ type: "message", content })) return
   streaming.value = true
   streamStartedAt.value = Date.now()
   messages.value.push({ role: "user", content })

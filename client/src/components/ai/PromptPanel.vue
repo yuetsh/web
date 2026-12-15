@@ -151,12 +151,6 @@
             网页哪里不对？说清楚做了什么、想看到什么、实际看到了什么
           </n-tooltip>
           <n-flex align="center" :size="8">
-            <n-select
-              v-model:value="selectedModel"
-              :options="modelOptions"
-              style="width: 150px"
-              :disabled="streaming"
-            />
             <n-button v-if="streaming" type="error" @click="stopPrompt">
               停止
             </n-button>
@@ -177,7 +171,6 @@
 
 <script setup lang="ts">
 import { ref, reactive, watch, nextTick, computed, onUnmounted } from "vue"
-import { useStorage } from "@vueuse/core"
 import { useMessage } from "naive-ui"
 import { Icon } from "../../icons"
 import GuidancePanel from "./GuidancePanel.vue"
@@ -219,16 +212,6 @@ defineExpose({
   },
 })
 const naiveMessage = useMessage()
-
-const modelOptions = [
-  { label: "豆包", value: "doubao-seed-2-1-lite-260915" },
-  { label: "DeepSeek", value: "deepseek-flash" },
-]
-const selectedModel = useStorage("prompt-model", "deepseek-flash")
-// 浏览器里可能还存着改版前的模型名
-if (!modelOptions.some((o) => o.value === selectedModel.value)) {
-  selectedModel.value = "deepseek-flash"
-}
 
 // Group messages into user+assistant pairs
 
@@ -292,7 +275,7 @@ async function send() {
   }
   input.value = ""
   await props.beforeSend?.()
-  sendPrompt(text, selectedModel.value)
+  sendPrompt(text)
 }
 
 // “出问题了”：做了什么、想看到什么、实际看到了什么，拼成一句发给 AI
@@ -327,7 +310,7 @@ async function sendProblem() {
   problemOpen.value = false
   input.value = ""
   await props.beforeSend?.()
-  sendPrompt(text, selectedModel.value)
+  sendPrompt(text)
 }
 
 function startGuidance() {
@@ -339,7 +322,7 @@ function startGuidance() {
 async function onGuidanceGenerate(finalPrompt: string) {
   input.value = ""
   await props.beforeSend?.()
-  sendPrompt(finalPrompt, selectedModel.value)
+  sendPrompt(finalPrompt)
 }
 
 // 学生只关心成品：AI 回复里的代码块不在对话里展开（右边“代码”里能看），只说写了多少行。

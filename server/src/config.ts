@@ -29,6 +29,4 @@ export const config = {
   llmApiKey: env.NODE_ENV === "test" ? "" : (env.LLM_API_KEY ?? ""),
   llmBaseUrl: env.LLM_BASE_URL ?? "https://api.deepseek.com",
   llmModel: env.LLM_MODEL ?? "deepseek-flash",
-  arkApiKey: env.NODE_ENV === "test" ? "" : (env.ARK_API_KEY ?? ""),
-  arkBaseUrl: env.ARK_BASE_URL ?? "https://ark.cn-beijing.volces.com/api/v3",
 }
