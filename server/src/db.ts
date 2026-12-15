@@ -317,7 +317,8 @@ CREATE TABLE IF NOT EXISTS user_style (
 -- AI 调用的用量（services/usage.ts）：每次调用一行，钱按配置的单价在查询时现算。
 -- 删学生、删任务、删消息不删记录（花掉的钱还在）。peak：DeepSeek 高峰时段（空闲时段半价）。
 -- message_id：生成代码那次的 AI 回复，对话里显示这次花了多少
--- own_key：用的是学生自己的 key（user_llm_keys），不算老师的花费
+-- own_key：用的是学生自己的 key（user_llm_keys），不算老师的花费。
+-- estimated：开始记账以前的调用，按聊天记录估算的（scripts/estimate-past-usage.ts）
 CREATE TABLE IF NOT EXISTS llm_usage (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   created TEXT NOT NULL,
@@ -329,6 +330,7 @@ CREATE TABLE IF NOT EXISTS llm_usage (
   model TEXT NOT NULL,
   peak INTEGER NOT NULL,
   own_key INTEGER NOT NULL DEFAULT 0,
+  estimated INTEGER NOT NULL DEFAULT 0,
   cache_hit INTEGER NOT NULL,
   cache_miss INTEGER NOT NULL,
   output INTEGER NOT NULL,

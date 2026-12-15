@@ -632,6 +632,8 @@ export interface UsageSums {
   cache_miss: number
   output: number
   reasoning: number
+  // 其中开始记账以前、按聊天记录估算的
+  estimated_cost: number
 }
 
 export interface UsageSummary {

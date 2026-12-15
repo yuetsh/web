@@ -146,7 +146,7 @@ describe("WebSocket 代码生成", () => {
     expect(lastRequest.stream_options).toEqual({ include_usage: true })
     // 600 × 0.04 + 400 × 2 + 2000 × 8 = 16824 元 / 百万 token；空闲时段半价
     const expected = Math.round((isPeak(new Date()) ? 0.016824 : 0.008412) * 10000) / 10000
-    expect(done.cost).toEqual({ amount: expected, currency: "¥" })
+    expect(done.cost).toEqual({ amount: expected, currency: "¥", estimated: false })
     expect(all(`SELECT purpose, task_id, cache_hit, cache_miss, output, reasoning FROM llm_usage WHERE purpose = 'chat'`)).toEqual([
       { purpose: "chat", task_id: task, cache_hit: 600, cache_miss: 400, output: 2000, reasoning: 1500 },
     ])
@@ -154,7 +154,7 @@ describe("WebSocket 代码生成", () => {
     // 重新打开，之前的回复也带着花费
     const again = (await connect(`/ws/prompt/${task}?token=${token}`))!
     const init = await again.next("init")
-    expect(init.messages.map((m: any) => m.cost)).toEqual([null, { amount: expected, currency: "¥" }])
+    expect(init.messages.map((m: any) => m.cost)).toEqual([null, { amount: expected, currency: "¥", estimated: false }])
     again.ws.close()
   })
 

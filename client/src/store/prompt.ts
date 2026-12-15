@@ -11,7 +11,8 @@ export interface PromptMessage {
   // conversation：AI 对话；edit：学生手改；manual：粘贴外部 AI 的代码
   source?: string
   // 这次 AI 回复花了多少钱；以前的回复和没收到用量的是 null
-  cost?: { amount: number; currency: string } | null
+  // estimated：开始记账以前的回复，是按聊天记录估的
+  cost?: { amount: number; currency: string; estimated?: boolean } | null
 }
 
 type CodeOut = { html: string | null; css: string | null; js: string | null }

@@ -97,7 +97,12 @@ export async function upgrade(
   return ok ? undefined : new Response("Upgrade failed", { status: 400 })
 }
 
-const costOut = (amount: number) => ({ amount: Math.round(amount * 10000) / 10000, currency: config.llmCurrency })
+// estimated：开始记账以前的回复，花费是按聊天记录估的
+const costOut = (amount: number, estimated = false) => ({
+  amount: Math.round(amount * 10000) / 10000,
+  currency: config.llmCurrency,
+  estimated,
+})
 
 function send(ws: WS, data: unknown) {
   if (!ws.data.closed) ws.send(JSON.stringify(data))
@@ -293,7 +298,7 @@ export const websocket: WebSocketHandler<WsData> = {
         code:
           m.role === "assistant" ? { html: m.code_html, css: m.code_css, js: m.code_js } : null,
         submitted: m.role === "assistant" ? m.submission_id !== null : null,
-        cost: costs.has(m.id) ? costOut(costs.get(m.id)!) : null,
+        cost: costs.has(m.id) ? costOut(costs.get(m.id)!.cost, costs.get(m.id)!.estimated) : null,
         created: m.created,
       })),
     })

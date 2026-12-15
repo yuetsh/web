@@ -7,7 +7,8 @@
           每次调用 AI 记下用的 token，按峰谷价格算钱（北京时间工作日 9–12、14–18 点是高峰，其余时间是空闲时段，价格 ×{{
             prices?.offpeak_factor ?? 0.5
           }}）。
-          学生中途点了停止或断网的那次记不到，所以会比 DeepSeek 实际扣的略少
+          学生中途点了停止或断网的那次记不到，所以会比 DeepSeek 实际扣的略少。
+          开始记账以前的花费是照着聊天记录估算的（思考用的 token 没存下来，只能按倍数估），只能当个大概
         </p>
       </div>
       <div class="balance">
@@ -27,6 +28,7 @@
         <n-radio-button value="today">今天</n-radio-button>
         <n-radio-button value="7">最近 7 天</n-radio-button>
         <n-radio-button value="30">最近 30 天</n-radio-button>
+        <n-radio-button value="all">全部</n-radio-button>
       </n-radio-group>
       <n-date-picker
         v-model:formatted-value="range"
@@ -45,6 +47,9 @@
           <div class="tile">
             <div class="tile-label">花了</div>
             <div class="tile-value">{{ money(data.total.cost) }}</div>
+            <div v-if="data.total.estimated_cost" class="tile-note">
+              其中 {{ money(data.total.estimated_cost) }} 是估算的
+            </div>
           </div>
           <div class="tile">
             <div class="tile-label">其中高峰时段</div>
@@ -115,11 +120,14 @@ const balanceError = ref("")
 // 北京时间的日期
 const beijingDate = (offsetDays = 0) =>
   new Date(Date.now() + 8 * 3600_000 - offsetDays * 86_400_000).toISOString().slice(0, 10)
-const preset = ref<"today" | "7" | "30" | null>("7")
+type Preset = "today" | "7" | "30" | "all"
+const preset = ref<Preset | null>("7")
 const range = ref<[string, string]>([beijingDate(6), beijingDate()])
 
-function applyPreset(p: "today" | "7" | "30") {
-  range.value = [beijingDate(p === "today" ? 0 : Number(p) - 1), beijingDate()]
+// “全部”从很早开始，包括按聊天记录补估的
+function applyPreset(p: Preset) {
+  const from = p === "all" ? "2020-01-01" : beijingDate(p === "today" ? 0 : Number(p) - 1)
+  range.value = [from, beijingDate()]
   load()
 }
 
@@ -157,6 +165,12 @@ const percent = (part: number, whole: number) => (whole ? `${Math.round((part / 
 function sumColumns<T extends UsageSums>(): DataTableColumns<T> {
   return [
     { title: "花费", key: "cost", width: 110, render: (r) => money(r.cost) },
+    {
+      title: "其中估算",
+      key: "estimated_cost",
+      width: 100,
+      render: (r) => (r.estimated_cost ? money(r.estimated_cost) : "—"),
+    },
     { title: "占比", key: "share", width: 70, render: (r) => percent(r.cost, data.value?.total.cost ?? 0) },
     { title: "次数", key: "calls", width: 80 },
     { title: "每次", key: "per", width: 100, render: (r) => (r.calls ? money(r.cost / r.calls) : "—") },

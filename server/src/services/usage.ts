@@ -84,16 +84,22 @@ export function recordUsage(tag: UsageTag, usage: any): RecordedUsage | null {
   }
 }
 
-// 对话里每条 AI 回复花了多少：message_id → 元
+// 对话里每条 AI 回复花了多少：message_id → 元；estimated 是开始记账以前按聊天记录估的
 export function messageCosts(messageIds: number[]) {
-  const map = new Map<number, number>()
+  const map = new Map<number, { cost: number; estimated: boolean }>()
   if (!messageIds.length) return map
   // id 都是查出来的整数，可以直接拼进 SQL
-  const rows = all<Tokens & { message_id: number }>(
-    `SELECT message_id, peak, cache_hit, cache_miss, output FROM llm_usage
+  const rows = all<Tokens & { message_id: number; estimated: number }>(
+    `SELECT message_id, peak, cache_hit, cache_miss, output, estimated FROM llm_usage
      WHERE message_id IN (${messageIds.join(",")})`,
   )
-  for (const r of rows) map.set(r.message_id, (map.get(r.message_id) ?? 0) + costOf(r))
+  for (const r of rows) {
+    const prev = map.get(r.message_id)
+    map.set(r.message_id, {
+      cost: (prev?.cost ?? 0) + costOf(r),
+      estimated: (prev?.estimated ?? false) || !!r.estimated,
+    })
+  }
   return map
 }
 
@@ -106,7 +112,8 @@ export function linkUsageToMessage(usageId: number, messageId: number) {
 const COST = `(u.cache_hit * $ph + u.cache_miss * $pm + u.output * $po)
   * (CASE WHEN u.peak = 1 THEN 1 ELSE $of END) / 1000000.0`
 const SUMS = `COUNT(*) AS calls, SUM(${COST}) AS cost, SUM(u.cache_hit) AS cache_hit, SUM(u.cache_miss) AS cache_miss,
-  SUM(u.output) AS output, SUM(u.reasoning) AS reasoning`
+  SUM(u.output) AS output, SUM(u.reasoning) AS reasoning,
+  SUM(CASE WHEN u.estimated = 1 THEN ${COST} ELSE 0 END) AS estimated_cost`
 
 export interface Sums {
   calls: number
@@ -115,6 +122,8 @@ export interface Sums {
   cache_miss: number
   output: number
   reasoning: number
+  // 其中按聊天记录估算的部分（开始记账以前）
+  estimated_cost: number
 }
 
 const round = (n: number | null) => Math.round((n ?? 0) * 10000) / 10000
@@ -122,6 +131,7 @@ function sums<T extends Sums>(row: T): T {
   return {
     ...row,
     cost: round(row.cost),
+    estimated_cost: round(row.estimated_cost),
     cache_hit: row.cache_hit ?? 0,
     cache_miss: row.cache_miss ?? 0,
     output: row.output ?? 0,
