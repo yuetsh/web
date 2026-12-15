@@ -360,7 +360,23 @@ CREATE INDEX IF NOT EXISTS refresh_tokens_user ON refresh_tokens (user_id);
 `
 
 // 表结构的版本。改已有的表时加一步：if (version < N) { ...; version = N }
-const SCHEMA_VERSION = 1
+const SCHEMA_VERSION = 2
+
+// llm_usage 是分几次加上的列；早一点的版本部署时已经建了表，CREATE TABLE IF NOT EXISTS 不会补列。
+// 要在跑 SCHEMA 之前补，不然后面给新列建索引会失败
+const LLM_USAGE_COLUMNS: [string, string][] = [
+  ["message_id", "INTEGER REFERENCES messages (id) ON DELETE SET NULL"],
+  ["own_key", "INTEGER NOT NULL DEFAULT 0"],
+  ["estimated", "INTEGER NOT NULL DEFAULT 0"],
+]
+
+function addMissingColumns(db: Database, table: string, columns: [string, string][]) {
+  const have = new Set(db.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all().map((c) => c.name))
+  if (!have.size) return // 表还没建，后面 SCHEMA 会建全
+  for (const [name, ddl] of columns) {
+    if (!have.has(name)) db.run(`ALTER TABLE ${table} ADD COLUMN ${name} ${ddl}`)
+  }
+}
 
 export function openDb(path: string): Database {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true })
@@ -378,6 +394,10 @@ export function openDb(path: string): Database {
     db.run(`PRAGMA user_version = ${SCHEMA_VERSION}`)
   } else if (version > SCHEMA_VERSION) {
     throw new Error(`数据库版本 ${version} 比代码新（${SCHEMA_VERSION}），请更新代码`)
+  }
+  if (version > 0 && version < 2) {
+    addMissingColumns(db, "llm_usage", LLM_USAGE_COLUMNS)
+    db.run(`PRAGMA user_version = 2`)
   }
   db.run(SCHEMA)
 

@@ -192,3 +192,40 @@ describe("游戏提示词", () => {
     expect(listed.sort()).toEqual(names.sort())
   })
 })
+
+describe("openDb 升级表结构", () => {
+  test("早先部署时建的 llm_usage 缺列，打开时补上", async () => {
+    const { Database } = await import("bun:sqlite")
+    const { openDb } = await import("../src/db")
+    const { mkdtempSync, rmSync } = await import("node:fs")
+    const { tmpdir } = await import("node:os")
+    const dir = mkdtempSync(`${tmpdir()}/wp-db-`)
+    try {
+      // 第一版的 llm_usage：没有 message_id 和 estimated
+      const path = `${dir}/old.sqlite3`
+      const old = new Database(path)
+      old.run(`CREATE TABLE llm_usage (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, created TEXT NOT NULL, user_id INTEGER, task_id INTEGER,
+        purpose TEXT NOT NULL, model TEXT NOT NULL, peak INTEGER NOT NULL, own_key INTEGER NOT NULL DEFAULT 0,
+        cache_hit INTEGER NOT NULL, cache_miss INTEGER NOT NULL, output INTEGER NOT NULL,
+        reasoning INTEGER NOT NULL DEFAULT 0)`)
+      old.run(`INSERT INTO llm_usage (created, purpose, model, peak, cache_hit, cache_miss, output)
+               VALUES ('2026-12-15T02:00:00.000Z', 'chat', 'deepseek-flash', 1, 1, 2, 3)`)
+      old.run("PRAGMA user_version = 1")
+      old.close()
+
+      const db = openDb(path)
+      const cols = db.query<{ name: string }, []>("PRAGMA table_info(llm_usage)").all().map((c) => c.name)
+      expect(cols).toEqual(expect.arrayContaining(["message_id", "own_key", "estimated"]))
+      expect(db.query("SELECT estimated, message_id, output FROM llm_usage").all()).toEqual([
+        { estimated: 0, message_id: null, output: 3 },
+      ])
+      expect(db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(2)
+      db.close()
+      // 再打开一次不会出错
+      openDb(path).close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
