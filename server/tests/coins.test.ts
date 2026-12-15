@@ -170,13 +170,22 @@ describe("金币：老师", () => {
       balance: -10,
     })
 
+    // 买东西花的不算“赚了多少”；一笔流水都没有的是 0
+    makeUser("carol", "normal", "2班")
+    await (await client("bob"))("POST", "/api/coins/buy", { item: "color:red" })
+
     const list = (await teacher("GET", "/api/coins/users")).json
-    expect(list.items.map((u: any) => [u.username, u.balance])).toEqual([
-      ["bob", 30],
-      ["alice", -10],
+    expect(list.items.map((u: any) => [u.username, u.balance, u.earned])).toEqual([
+      ["bob", 0, 30],
+      ["carol", 0, 0],
+      ["alice", -10, -10],
     ])
     expect((await teacher("GET", "/api/coins/users?classname=1班")).json.items.map((u: any) => u.username)).toEqual([
       "alice",
+    ])
+    expect((await teacher("GET", "/api/coins/users?classname=2班")).json.items.map((u: any) => u.username)).toEqual([
+      "bob",
+      "carol",
     ])
     expect((await teacher("GET", "/api/coins/users?search=bo")).json.count).toBe(1)
     const l = (await teacher("GET", `/api/coins/users/${aliceId}/ledger`)).json

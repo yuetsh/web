@@ -218,7 +218,8 @@ CREATE TABLE IF NOT EXISTS game_plays (
   PRIMARY KEY (task_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS game_plays_user ON game_plays (user_id);
-CREATE INDEX IF NOT EXISTS game_plays_first ON game_plays (first_played, task_id);
+-- 大厅“最热”和周榜 / 月榜：按游戏数一段时间内的新玩家，只读索引
+CREATE INDEX IF NOT EXISTS game_plays_task_first ON game_plays (task_id, first_played);
 
 -- 每人每版一条，可以改；老师删留言只清 comment，星级保留
 CREATE TABLE IF NOT EXISTS game_ratings (
@@ -295,7 +296,8 @@ CREATE TABLE IF NOT EXISTS coin_ledger (
   created TEXT NOT NULL,
   reason TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX IF NOT EXISTS coin_ledger_user ON coin_ledger (user_id, created);
+-- 带上 kind、amount：余额、今天赚了多少、老师看的金币榜都只读索引，不回表
+CREATE INDEX IF NOT EXISTS coin_ledger_user_amount ON coin_ledger (user_id, created, kind, amount);
 CREATE UNIQUE INDEX IF NOT EXISTS coin_ledger_ref ON coin_ledger (user_id, ref) WHERE ref IS NOT NULL;
 CREATE INDEX IF NOT EXISTS coin_ledger_actor ON coin_ledger (actor_id) WHERE actor_id IS NOT NULL;
 
@@ -360,7 +362,7 @@ CREATE INDEX IF NOT EXISTS refresh_tokens_user ON refresh_tokens (user_id);
 `
 
 // 表结构的版本。改已有的表时加一步：if (version < N) { ...; version = N }
-const SCHEMA_VERSION = 2
+const SCHEMA_VERSION = 3
 
 // llm_usage 是分几次加上的列；早一点的版本部署时已经建了表，CREATE TABLE IF NOT EXISTS 不会补列。
 // 要在跑 SCHEMA 之前补，不然后面给新列建索引会失败
@@ -384,8 +386,14 @@ export function openDb(path: string): Database {
   db.run("PRAGMA journal_mode = WAL")
   db.run("PRAGMA synchronous = NORMAL")
   db.run("PRAGMA busy_timeout = 5000")
+  // 默认的页缓存只有 2 MB，库一大几乎每次查询都要从内核重新拷页；只有一个连接，缓存在请求之间一直有效。
+  // 32 MB 是上限，用到才占。mmap 让读直接走系统的文件缓存（不算进进程自己的内存，内存紧时系统会回收）。
+  // 按生产规模造的库上，常用查询快了 3～8 倍
+  db.run("PRAGMA cache_size = -32768")
+  db.run("PRAGMA mmap_size = 268435456")
+  db.run("PRAGMA temp_store = MEMORY")
 
-  const version = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version
+  let version = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version
   if (version === 0) {
     const legacy = db.query(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'account_user'`).get()
     if (legacy) {
@@ -398,6 +406,14 @@ export function openDb(path: string): Database {
   if (version > 0 && version < 2) {
     addMissingColumns(db, "llm_usage", LLM_USAGE_COLUMNS)
     db.run(`PRAGMA user_version = 2`)
+    version = 2
+  }
+  if (version > 0 && version < 3) {
+    // 换成了带更多列的索引（见 SCHEMA 里的 coin_ledger_user_amount、game_plays_task_first）
+    db.run("DROP INDEX IF EXISTS coin_ledger_user")
+    db.run("DROP INDEX IF EXISTS game_plays_first")
+    db.run(`PRAGMA user_version = 3`)
+    version = 3
   }
   db.run(SCHEMA)
 

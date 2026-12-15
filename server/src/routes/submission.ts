@@ -362,25 +362,49 @@ router.get("/random-for-rating", (c) => {
       AND NOT EXISTS (SELECT 1 FROM ratings r WHERE r.submission_id = s.id AND r.user_id = $me)
       ${excludeId ? "AND s.id != $exclude" : ""}`
   const params = { me: user.id, ...(excludeId ? { exclude: excludeId } : {}) }
-  const fewRatings = `(SELECT COUNT(*) FROM ratings r WHERE r.submission_id = s.id) < 5`
-  // 每个学生生成代码时都会调这个接口，ORDER BY RANDOM() 要把所有提交过一遍（6 万条约 50ms，期间整个服务都卡住）。
-  // 先随机抽几十个 rowid 试试，抽到评分少于 5 个的就用；抽不中再退回全表随机
+  const fewRatings = `AND (SELECT COUNT(*) FROM ratings r WHERE r.submission_id = s.id) < 5`
+  // 在给定的几个 rowid 里随机挑一个符合条件的。
+  // rowid 作为参数传入（SQL 文本固定，db.query 按文本缓存语句，拼进 SQL 会让缓存越来越大）
+  const pickAmong = (rowids: number[], extra: string) =>
+    get<{ rid: number }>(
+      `SELECT s.rowid AS rid FROM submissions s
+       WHERE s.rowid IN (SELECT value FROM json_each($sample)) AND ${cond} ${extra}
+       ORDER BY RANDOM() LIMIT 1`,
+      { ...params, sample: JSON.stringify(rowids) },
+    )
+  // 每个学生生成代码时都会调这个接口，直接 ORDER BY RANDOM() 要逐条回表查所有候选
+  // （6 万条提交时 70～170ms，期间整个服务都卡住）。
+  // 先随机抽几十个 rowid 试试，抽到评分少于 5 个的就用
   const maxRowid = get<{ m: number | null }>(`SELECT MAX(rowid) AS m FROM submissions`)!.m ?? 0
   let picked: { rid: number } | null = null
   for (let round = 0; round < 3 && maxRowid && !picked; round++) {
-    const sample = Array.from({ length: 64 }, () => 1 + Math.floor(Math.random() * maxRowid))
-    // 抽样作为参数传入（SQL 文本固定，db.query 按文本缓存语句，拼进 SQL 会让缓存越来越大）
-    picked = get<{ rid: number }>(
-      `SELECT s.rowid AS rid FROM submissions s
-       WHERE s.rowid IN (SELECT value FROM json_each($sample)) AND ${cond} AND ${fewRatings}
-       ORDER BY RANDOM() LIMIT 1`,
-      { ...params, sample: JSON.stringify(sample) },
+    picked = pickAmong(
+      Array.from({ length: 64 }, () => 1 + Math.floor(Math.random() * maxRowid)),
+      fewRatings,
     )
   }
-  const base = `SELECT s.rowid AS rid FROM submissions s WHERE ${cond}`
-  picked ??=
-    get<{ rid: number }>(`${base} AND ${fewRatings} ORDER BY RANDOM() LIMIT 1`, params) ??
-    get<{ rid: number }>(`${base} ORDER BY RANDOM() LIMIT 1`, params)
+  if (!picked) {
+    // 抽不中（比如学生只交过几道题）：只读索引拿到所有候选的 rowid，打乱后一块块地查，
+    // 块越查越大。和整表 ORDER BY RANDOM() 一样是在所有符合条件的提交里均匀地挑，
+    // 只是通常第一块就能挑到；先找评分少于 5 个的，都没有再随便挑一个没打过分的
+    const candidates = all<{ rid: number }>(
+      `SELECT s.rowid AS rid FROM submissions s WHERE s.user_id != $me
+       ${user.role === Role.NORMAL ? "AND s.task_id IN (SELECT task_id FROM submissions WHERE user_id = $me)" : ""}`,
+      { me: user.id },
+    ).map((r) => r.rid)
+    for (let i = candidates.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[candidates[i], candidates[j]] = [candidates[j]!, candidates[i]!]
+    }
+    const firstIn = (extra: string) => {
+      for (let i = 0, size = 64; i < candidates.length; i += size, size = Math.min(size * 4, 4096)) {
+        const p = pickAmong(candidates.slice(i, i + size), extra)
+        if (p) return p
+      }
+      return null
+    }
+    picked = firstIn(fewRatings) ?? firstIn("")
+  }
   if (!picked) return c.json(null)
   const pick = get(
     `SELECT s.id, t.title AS task_title, t.display AS task_display,

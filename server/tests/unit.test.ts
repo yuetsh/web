@@ -211,6 +211,11 @@ describe("openDb 升级表结构", () => {
         reasoning INTEGER NOT NULL DEFAULT 0)`)
       old.run(`INSERT INTO llm_usage (created, purpose, model, peak, cache_hit, cache_miss, output)
                VALUES ('2026-12-15T02:00:00.000Z', 'chat', 'deepseek-flash', 1, 1, 2, 3)`)
+      // 后来换掉的索引
+      old.run(`CREATE TABLE coin_ledger (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, amount INTEGER NOT NULL, kind TEXT NOT NULL,
+        ref TEXT, actor_id INTEGER, created TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '')`)
+      old.run(`CREATE INDEX coin_ledger_user ON coin_ledger (user_id, created)`)
       old.run("PRAGMA user_version = 1")
       old.close()
 
@@ -220,7 +225,10 @@ describe("openDb 升级表结构", () => {
       expect(db.query("SELECT estimated, message_id, output FROM llm_usage").all()).toEqual([
         { estimated: 0, message_id: null, output: 3 },
       ])
-      expect(db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(2)
+      expect(db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(3)
+      const indexes = db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'index'").all().map((r) => r.name)
+      expect(indexes).toEqual(expect.arrayContaining(["coin_ledger_user_amount", "game_plays_task_first"]))
+      expect(indexes).not.toContain("coin_ledger_user")
       db.close()
       // 再打开一次不会出错
       openDb(path).close()

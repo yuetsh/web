@@ -138,13 +138,12 @@ coins.get("/users", (c) => {
   }
   const whereSql = where.join(" AND ")
   const count = get<{ n: number }>(`SELECT COUNT(*) AS n FROM users u WHERE ${whereSql}`, params)!.n
+  // 只算筛出来的这些人（按班级看时只读这个班的流水），每人一段 coin_ledger_user_amount 索引，不回表
   const items = all<{ id: number; username: string; classname: string; balance: number; earned: number }>(
-    `SELECT u.id, u.username, u.classname, COALESCE(b.balance, 0) AS balance, COALESCE(b.earned, 0) AS earned
+    `SELECT u.id, u.username, u.classname,
+       (SELECT COALESCE(SUM(l.amount), 0) FROM coin_ledger l WHERE l.user_id = u.id) AS balance,
+       (SELECT COALESCE(SUM(l.amount), 0) FROM coin_ledger l WHERE l.user_id = u.id AND l.kind != 'buy') AS earned
      FROM users u
-     LEFT JOIN (
-       SELECT user_id, SUM(amount) AS balance, SUM(CASE WHEN kind = 'buy' THEN 0 ELSE amount END) AS earned
-       FROM coin_ledger GROUP BY user_id
-     ) b ON b.user_id = u.id
      WHERE ${whereSql}
      ORDER BY balance DESC, u.username LIMIT $limit OFFSET $offset`,
     { ...params, limit, offset },

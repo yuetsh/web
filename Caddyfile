@@ -1,8 +1,20 @@
 :80 {
     encode gzip zstd
 
+    # 文件名带 hash 的构建产物、文件名带版本号的游戏库：内容不会变，浏览器缓存一年、不用每次回来问（机房开一次页面要问几十个文件）。
+    # 找不到就是 404，不能退回 index.html，否则这份 HTML 会被当成那个 js 缓存一年
+    @immutable path /assets/* /game/vendor/*
+    handle @immutable {
+        root * /usr/share/caddy
+        @found file
+        header @found Cache-Control "public, max-age=31536000, immutable"
+        file_server
+    }
+
     handle_path /* {
         root * /usr/share/caddy
+        # 其余的（index.html 等）每次都问一下有没有更新，部署后马上用上新版
+        header Cache-Control "no-cache"
         file_server
         try_files {path} /index.html
     }

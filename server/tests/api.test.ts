@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import { get, all, run } from "../src/db"
+import { get, all, now, run } from "../src/db"
 import { app } from "../src/app"
 import { config } from "../src/config"
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises"
@@ -205,6 +205,33 @@ describe("随机评分", () => {
       seen.add(res.json.submission_id)
       await c("PUT", `/api/submission/${res.json.submission_id}/score`, { score: 4 })
     }
+    expect((await c("GET", "/api/submission/random-for-rating")).json).toBeNull()
+  })
+
+  test("随机抽样抽不中时在自己交过的题里找，先找评分少于 5 个的", async () => {
+    const me = makeUser("me")
+    const other = makeUser("other")
+    const mine = makeTask("A")
+    const elsewhere = makeTask("B", "challenge", 2)
+    makeSubmission(me, mine)
+    // 大多数提交在没交过的题里，随机抽 rowid 基本抽不中
+    for (let i = 0; i < 300; i++) makeSubmission(other, elsewhere)
+    const popular = makeSubmission(other, mine)
+    for (let i = 0; i < 5; i++) {
+      run(`INSERT INTO ratings (submission_id, user_id, score, created) VALUES ($s, $u, 3, $ts)`, {
+        s: popular,
+        u: makeUser(`r${i}`),
+        ts: now(),
+      })
+    }
+    const fresh = makeSubmission(other, mine)
+    const c = await client("me")
+    for (let i = 0; i < 5; i++) {
+      expect((await c("GET", "/api/submission/random-for-rating")).json.submission_id).toBe(fresh)
+    }
+    await c("PUT", `/api/submission/${fresh}/score`, { score: 4 })
+    expect((await c("GET", "/api/submission/random-for-rating")).json.submission_id).toBe(popular)
+    await c("PUT", `/api/submission/${popular}/score`, { score: 4 })
     expect((await c("GET", "/api/submission/random-for-rating")).json).toBeNull()
   })
 })
