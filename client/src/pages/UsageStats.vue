@@ -1,16 +1,7 @@
 <template>
   <div class="usage">
     <header class="head">
-      <div>
-        <h2>AI 花费</h2>
-        <p class="sub">
-          每次调用 AI 记下用的 token，按峰谷价格算钱（北京时间工作日 9–12、14–18 点是高峰，其余时间是空闲时段，价格 ×{{
-            prices?.offpeak_factor ?? 0.5
-          }}）。
-          学生中途点了停止或断网的那次记不到，所以会比 DeepSeek 实际扣的略少。
-          开始记账以前的花费是照着聊天记录估算的（思考用的 token 没存下来，只能按倍数估），只能当个大概
-        </p>
-      </div>
+      <h2>AI 花费</h2>
       <div class="balance">
         <span class="label">DeepSeek 余额</span>
         <span v-if="balanceError" class="muted">{{ balanceError }}</span>
@@ -98,7 +89,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue"
+import { onMounted, ref } from "vue"
 import type { DataTableColumns } from "naive-ui"
 import { Usage } from "../api"
 import type { UsageBalance, UsagePurpose, UsageSummary, UsageSums } from "../utils/type"
@@ -113,7 +104,6 @@ const TASK_TYPES: Record<string, string> = { tutorial: "教程", challenge: "挑
 
 const loading = ref(false)
 const data = ref<UsageSummary | null>(null)
-const prices = computed(() => data.value?.prices)
 const balance = ref<UsageBalance | null>(null)
 const balanceError = ref("")
 
@@ -230,13 +220,6 @@ onMounted(() => {
 h2 {
   margin: 0;
   font-size: 20px;
-}
-
-.sub {
-  margin: 4px 0 0;
-  color: var(--wp-muted);
-  font-size: 13px;
-  max-width: 720px;
 }
 
 .balance {
