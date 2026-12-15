@@ -43,4 +43,6 @@ export const config = {
   },
   llmOffpeakFactor: price(env.LLM_OFFPEAK_FACTOR, 0.5),
   llmCurrency: env.LLM_CURRENCY ?? "¥",
+  // 加密学生自己的 DeepSeek key 用；不配置就不让学生填 key。配好后不要再改，改了已存的 key 全部失效
+  userKeySecret: env.USER_KEY_SECRET ?? "",
 }

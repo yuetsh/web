@@ -54,13 +54,15 @@
         <n-button type="primary" @click="loginModal = true">登录</n-button>
       </div>
     </main>
+    <LlmKeyModal v-if="authed" />
   </div>
 </template>
 <script lang="ts" setup>
 import { computed } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import { authed, roleStaff, user } from "../../store/user"
-import { loginModal } from "../../store/modal"
+import { llmKeyModal, loginModal } from "../../store/modal"
+import LlmKeyModal from "./LlmKeyModal.vue"
 import { step } from "../../store/tutorial"
 import { logout } from "../../store/session"
 import { themeMode, type ThemeMode } from "../../store/theme"
@@ -120,6 +122,7 @@ const nav = computed(() => [
 
 const userMenu = [
   { label: "我的提交", key: "submissions" },
+  { label: "我的 AI key", key: "llm-key" },
   { type: "divider", key: "d1" },
   { label: "退出登录", key: "logout" },
 ]
@@ -127,6 +130,8 @@ const userMenu = [
 async function clickUserMenu(key: string) {
   if (key === "submissions") {
     router.push({ name: "submissions" })
+  } else if (key === "llm-key") {
+    llmKeyModal.value = true
   } else if (key === "logout") {
     await logout()
     // 留在需要登录或特定角色的页面上没有意义

@@ -13,6 +13,14 @@ import {
   requireUser,
   setPassword,
 } from "../auth"
+import {
+  deleteUserKey,
+  fetchBalance,
+  saveUserKey,
+  userKeyInfo,
+  userKeyOf,
+  userKeysEnabled,
+} from "../services/userKeys"
 import { HttpError, body, bool, intParam, orNotFound, pageQuery, pageWindow, query, type Ctx, type Env } from "../http"
 
 const router = new Hono<Env>()
@@ -109,6 +117,51 @@ router.get("/profile", (c) => {
   const user = c.get("user")
   if (user) return c.json({ username: user.username, role: user.role })
   return c.json({ username: "", role: Role.NORMAL })
+})
+
+// ── 自己的 DeepSeek key（services/userKeys.ts）：填了以后自己的 AI 调用都用它 ──
+
+async function balanceOrNull(key: string) {
+  try {
+    return await fetchBalance(key)
+  } catch (e) {
+    console.error("fetch balance failed:", e)
+    return null
+  }
+}
+
+router.get("/llm-key", async (c) => {
+  const user = requireUser(c)
+  const info = userKeyInfo(user.id)
+  const key = info ? userKeyOf(user.id) : null
+  return c.json({
+    enabled: userKeysEnabled(),
+    key: info ? { tail: info.key_tail, created: info.created } : null,
+    balance: key ? await balanceOrNull(key) : null,
+  })
+})
+
+router.put("/llm-key", async (c) => {
+  const user = requireUser(c)
+  if (!userKeysEnabled()) throw new HttpError(400, "服务器还没开放填自己的 key")
+  const { key } = await body(c, z.object({ key: z.string().trim().min(1).max(200) }))
+  if (/\s/.test(key) || key.length < 20) throw new HttpError(400, "key 的格式不对，应该是 sk- 开头的一长串")
+  let balance
+  try {
+    balance = await fetchBalance(key)
+  } catch {
+    throw new HttpError(502, "连不上 DeepSeek，过一会儿再试")
+  }
+  if (!balance) throw new HttpError(400, "这个 key 用不了，检查一下有没有复制全")
+  saveUserKey(user.id, key)
+  const info = userKeyInfo(user.id)!
+  return c.json({ enabled: true, key: { tail: info.key_tail, created: info.created }, balance })
+})
+
+router.delete("/llm-key", (c) => {
+  const user = requireUser(c)
+  deleteUserKey(user.id)
+  return c.json({ message: "已删除，之后用学校的 key" })
 })
 
 router.get("/list", (c) => {

@@ -317,7 +317,7 @@ CREATE TABLE IF NOT EXISTS user_style (
 -- AI 调用的用量（services/usage.ts）：每次调用一行，钱按配置的单价在查询时现算。
 -- 删学生、删任务、删消息不删记录（花掉的钱还在）。peak：DeepSeek 高峰时段（空闲时段半价）。
 -- message_id：生成代码那次的 AI 回复，对话里显示这次花了多少
--- own_key：用学生自己的 key（还没做，留着），不算老师的花费
+-- own_key：用的是学生自己的 key（user_llm_keys），不算老师的花费
 CREATE TABLE IF NOT EXISTS llm_usage (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   created TEXT NOT NULL,
@@ -339,6 +339,14 @@ CREATE INDEX IF NOT EXISTS llm_usage_created ON llm_usage (created);
 CREATE INDEX IF NOT EXISTS llm_usage_user ON llm_usage (user_id) WHERE user_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS llm_usage_task ON llm_usage (task_id) WHERE task_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS llm_usage_message ON llm_usage (message_id) WHERE message_id IS NOT NULL;
+
+-- 学生自己的 DeepSeek key（services/userKeys.ts），加密存；key_tail 是给人看的尾号
+CREATE TABLE IF NOT EXISTS user_llm_keys (
+  user_id INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+  key_tail TEXT NOT NULL,
+  created TEXT NOT NULL,
+  key_enc TEXT NOT NULL
+);
 
 -- 登录用 JWT：access token 不落库，refresh token 只存 sha256
 CREATE TABLE IF NOT EXISTS refresh_tokens (

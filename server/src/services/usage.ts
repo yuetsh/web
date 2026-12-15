@@ -1,5 +1,6 @@
 import { config } from "../config"
 import { all, get, now, run } from "../db"
+import { fetchBalance } from "./userKeys"
 
 // AI 调用的用量和花费。token 数是 DeepSeek 每次返回的 usage，钱 = token × 配置里的单价（空闲时段乘 llmOffpeakFactor），
 // 在查询时现算，改了单价历史记录也按新价格算。中途停掉的请求收不到 usage，记不到
@@ -11,6 +12,8 @@ export interface UsageTag {
   purpose: Purpose
   userId?: number | null
   taskId?: number | null
+  // 用的是这个人自己的 key
+  ownKey?: boolean
 }
 
 // DeepSeek 的高峰时段：周一到周五 UTC 01:00–04:00、06:00–10:00（北京时间 9–12 点、14–18 点）。
@@ -56,9 +59,9 @@ export function recordUsage(tag: UsageTag, usage: any): RecordedUsage | null {
       output: Number(usage?.completion_tokens) || 0,
     }
     const res = run(
-      `INSERT INTO llm_usage (created, user_id, task_id, purpose, model, peak, cache_hit, cache_miss, output, reasoning)
+      `INSERT INTO llm_usage (created, user_id, task_id, purpose, model, peak, own_key, cache_hit, cache_miss, output, reasoning)
        VALUES ($created, (SELECT id FROM users WHERE id = $user_id), (SELECT id FROM tasks WHERE id = $task_id),
-         $purpose, $model, $peak, $hit, $miss, $output, $reasoning)`,
+         $purpose, $model, $peak, $own_key, $hit, $miss, $output, $reasoning)`,
       {
         created,
         user_id: tag.userId ?? null,
@@ -66,6 +69,7 @@ export function recordUsage(tag: UsageTag, usage: any): RecordedUsage | null {
         purpose: tag.purpose,
         model: config.llmModel,
         peak: row.peak,
+        own_key: !!tag.ownKey,
         hit,
         miss,
         output: row.output,
@@ -146,6 +150,13 @@ export function usageSummary(from: string, to: string) {
       params,
     )!,
   )
+  // 学生用自己 key 花的，不算在上面，单独给个数
+  const own = sums(
+    get<Sums>(
+      `SELECT ${SUMS} FROM llm_usage u WHERE u.created >= $from AND u.created < $to AND u.own_key = 1`,
+      params,
+    )!,
+  )
   const byDay = all<Sums & { date: string }>(
     `SELECT date(u.created, '+8 hours') AS date, ${SUMS} FROM llm_usage u WHERE ${where}
      GROUP BY date ORDER BY date DESC`,
@@ -180,6 +191,7 @@ export function usageSummary(from: string, to: string) {
     currency: config.llmCurrency,
     prices: { ...config.llmPrice, offpeak_factor: config.llmOffpeakFactor },
     total: { ...total, peak_cost: round(total.peak_cost) },
+    own_key: { calls: own.calls, cost: own.cost },
     by_day: byDay,
     by_purpose: byPurpose,
     by_class: byClass,
@@ -188,25 +200,14 @@ export function usageSummary(from: string, to: string) {
   }
 }
 
-// DeepSeek 账户余额（GET /user/balance）；一分钟内重复打开页面不再去查
+// 学校 key 的余额；一分钟内重复打开页面不再去查
 let balanceCache: { at: number; value: unknown } | null = null
 export async function accountBalance() {
   if (!config.llmApiKey) return { configured: false }
   if (balanceCache && Date.now() - balanceCache.at < 60_000) return balanceCache.value
-  const res = await fetch(`${config.llmBaseUrl.replace(/\/$/, "")}/user/balance`, {
-    headers: { Authorization: `Bearer ${config.llmApiKey}` },
-    signal: AbortSignal.timeout(10_000),
-  })
-  if (!res.ok) throw new Error(`查余额失败：${res.status}`)
-  const json: any = await res.json()
-  const value = {
-    configured: true,
-    available: !!json.is_available,
-    balances: (json.balance_infos ?? []).map((b: any) => ({
-      currency: String(b.currency),
-      total: String(b.total_balance),
-    })),
-  }
+  const balance = await fetchBalance(config.llmApiKey)
+  if (!balance) throw new Error("学校的 key 不对，查不到余额")
+  const value = { configured: true, ...balance }
   balanceCache = { at: Date.now(), value }
   return value
 }

@@ -62,6 +62,9 @@
           </div>
         </div>
         <p class="prices">
+          <template v-if="data.own_key.calls">
+            另外学生用自己的 key 调用了 {{ data.own_key.calls }} 次，花了 {{ money(data.own_key.cost) }}，不算在上面。
+          </template>
           单价（高峰时段，每百万 token）：输入命中缓存 {{ data.currency }}{{ data.prices.cacheHit }}，没命中
           {{ data.currency }}{{ data.prices.cacheMiss }}，输出 {{ data.currency }}{{ data.prices.output }}。改单价在服务器的
           .env 里

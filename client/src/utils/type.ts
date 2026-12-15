@@ -641,6 +641,8 @@ export interface UsageSummary {
   // 高峰时段每百万 token，空闲时段乘 offpeak_factor
   prices: { cacheHit: number; cacheMiss: number; output: number; offpeak_factor: number }
   total: UsageSums & { peak_cost: number }
+  // 学生用自己 key 花的，不算在 total 里
+  own_key: { calls: number; cost: number }
   by_day: (UsageSums & { date: string })[]
   by_purpose: (UsageSums & { purpose: UsagePurpose })[]
   // classname 是 null：已删除的人和后台批量分类
@@ -652,3 +654,15 @@ export interface UsageSummary {
 export type UsageBalance =
   | { configured: false }
   | { configured: true; available: boolean; balances: { currency: string; total: string }[] }
+
+export interface DeepSeekBalance {
+  available: boolean
+  balances: { currency: string; total: string }[]
+}
+
+// 自己的 DeepSeek key（/api/account/llm-key）；完整的 key 不会返回，只有尾号
+export interface LlmKeyStatus {
+  enabled: boolean
+  key: { tail: string; created: string } | null
+  balance: DeepSeekBalance | null
+}

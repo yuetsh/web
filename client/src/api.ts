@@ -39,6 +39,7 @@ import type {
   GameAdminItem,
   GameStatus,
   UsageBalance,
+  LlmKeyStatus,
   UsageSummary,
   GameWorkspace,
   MyGame,
@@ -162,6 +163,18 @@ export const Account = {
   async batchCreate(payload: { classname: string; names: string[] }) {
     const res = await http.post("/account/batch", payload)
     return res.data
+  },
+
+  async llmKey(): Promise<LlmKeyStatus> {
+    return (await http.get("/account/llm-key")).data
+  },
+
+  async setLlmKey(key: string): Promise<LlmKeyStatus> {
+    return (await http.put("/account/llm-key", { key })).data
+  },
+
+  async deleteLlmKey() {
+    return (await http.delete("/account/llm-key")).data
   },
 
   async listClasses(): Promise<string[]> {

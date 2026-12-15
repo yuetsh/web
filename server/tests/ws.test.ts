@@ -14,9 +14,24 @@ let PIECES = DEFAULT_PIECES
 // 最近一次发给模型的请求；分类（非流式）单独记，固定回“3”
 let lastRequest: any = null
 let lastClassify: any = null
+// 最近一次生成用的 key；这两个 key 在假接口里分别是“能用”和“没钱了”
+let lastAuth = ""
+const GOOD_KEY = "sk-good-0123456789abcdef"
+const BROKE_KEY = "sk-broke-0123456789abcdef"
 const llm = Bun.serve({
   port: 0,
   async fetch(req) {
+    const auth = req.headers.get("authorization") ?? ""
+    if (new URL(req.url).pathname === "/user/balance") {
+      if (auth !== `Bearer ${GOOD_KEY}` && auth !== `Bearer ${BROKE_KEY}` && auth !== "Bearer k") {
+        return new Response("unauthorized", { status: 401 })
+      }
+      return Response.json({
+        is_available: auth !== `Bearer ${BROKE_KEY}`,
+        balance_infos: [{ currency: "CNY", total_balance: auth === `Bearer ${BROKE_KEY}` ? "0.00" : "12.30" }],
+      })
+    }
+    if (auth === `Bearer ${BROKE_KEY}`) return new Response("Insufficient Balance", { status: 402 })
     const body: any = await req.json()
     if (!body.stream) {
       lastClassify = body
@@ -26,6 +41,7 @@ const llm = Bun.serve({
       })
     }
     lastRequest = body
+    lastAuth = auth
     const enc = new TextEncoder()
     const stream = new ReadableStream({
       async start(ctrl) {
@@ -54,7 +70,7 @@ let server: Server<WsData>
 const saved = { ...config }
 
 beforeAll(() => {
-  Object.assign(config, { llmApiKey: "k", llmBaseUrl: `http://localhost:${llm.port}` })
+  Object.assign(config, { llmApiKey: "k", llmBaseUrl: `http://localhost:${llm.port}`, userKeySecret: "test-secret" })
   server = Bun.serve<WsData>({
     port: 0,
     async fetch(req, srv) {
@@ -249,6 +265,60 @@ describe("WebSocket 代码生成", () => {
     const { task, token } = await setup()
     expect(await connect(`/ws/prompt/${task}?token=bad`)).toBeNull()
     expect(await connect(`/ws/prompt/9999?token=${token}`)).toBeNull()
+  })
+})
+
+describe("学生自己的 key", () => {
+  test("保存前先查余额；只返回尾号，库里是加密的；没开放时不能填", async () => {
+    makeUser("stu")
+    const stu = await client("stu")
+    expect((await stu("GET", "/api/account/llm-key")).json).toEqual({ enabled: true, key: null, balance: null })
+    expect((await stu("PUT", "/api/account/llm-key", { key: "sk-short" })).status).toBe(400)
+    expect((await stu("PUT", "/api/account/llm-key", { key: "sk-wrong-0123456789abcdef" })).status).toBe(400)
+    const saved = await stu("PUT", "/api/account/llm-key", { key: GOOD_KEY })
+    expect(saved.status).toBe(200)
+    expect(saved.json.key.tail).toBe("sk-…cdef")
+    expect(saved.json.balance).toEqual({ available: true, balances: [{ currency: "CNY", total: "12.30" }] })
+    const stored = all(`SELECT key_enc FROM user_llm_keys`)
+    expect(stored).toHaveLength(1)
+    expect(JSON.stringify(stored)).not.toContain("good-0123456789")
+    expect((await stu("GET", "/api/account/llm-key")).json.key.tail).toBe("sk-…cdef")
+
+    Object.assign(config, { userKeySecret: "" })
+    try {
+      expect((await stu("GET", "/api/account/llm-key")).json.enabled).toBe(false)
+      expect((await stu("PUT", "/api/account/llm-key", { key: GOOD_KEY })).status).toBe(400)
+    } finally {
+      Object.assign(config, { userKeySecret: "test-secret" })
+    }
+    expect((await stu("DELETE", "/api/account/llm-key")).status).toBe(200)
+    expect(all(`SELECT 1 FROM user_llm_keys`)).toHaveLength(0)
+  })
+
+  test("填了 key 的学生生成代码用自己的 key，记成 own_key；没钱了直接告诉他", async () => {
+    const { task, token } = await setup()
+    const stu = await client("stu")
+    await stu("PUT", "/api/account/llm-key", { key: GOOD_KEY })
+    const c = (await connect(`/ws/prompt/${task}?token=${token}`))!
+    await c.next("init")
+    c.ws.send(JSON.stringify({ type: "message", content: "做个页面" }))
+    await c.next("complete")
+    expect(lastAuth).toBe(`Bearer ${GOOD_KEY}`)
+    expect(all(`SELECT own_key FROM llm_usage WHERE purpose = 'chat'`)).toEqual([{ own_key: 1 }])
+
+    await stu("PUT", "/api/account/llm-key", { key: BROKE_KEY })
+    c.ws.send(JSON.stringify({ type: "message", content: "再改改" }))
+    expect((await c.next("error")).content).toContain("余额不足")
+    c.ws.close()
+
+    // 删掉以后又用学校的
+    await stu("DELETE", "/api/account/llm-key")
+    const again = (await connect(`/ws/prompt/${task}?token=${token}`))!
+    await again.next("init")
+    again.ws.send(JSON.stringify({ type: "message", content: "做个页面" }))
+    await again.next("complete")
+    expect(lastAuth).toBe("Bearer k")
+    again.ws.close()
   })
 })
 

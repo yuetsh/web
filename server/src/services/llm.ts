@@ -1,6 +1,7 @@
 import { config } from "../config"
 import { GAME_ASSET_LIST } from "./gameAssets"
 import { recordUsage, type RecordedUsage, type UsageTag } from "./usage"
+import { userKeyOf } from "./userKeys"
 
 // AI 回复里的说明是学生唯一会读的文字，用它引导学生想下一步：
 // “我替你定的”指出学生没说、AI 自己拿的主意，学生看了才会说“不要这样，因为……”；“想一想”只问不答
@@ -80,6 +81,7 @@ export interface ChatMessage {
 // DeepSeek（deepseek-flash）默认先思考再回答，思考的内容在 reasoning_content 里，也算输出 token；
 // 思考模式下 temperature 不起作用
 interface CompletionOptions {
+  apiKey: string
   stream: boolean
   thinking?: boolean
   maxTokens?: number
@@ -105,7 +107,7 @@ function buildRequest(messages: ChatMessage[], opts: CompletionOptions) {
   if (opts.thinking !== undefined) body.thinking = { type: opts.thinking ? "enabled" : "disabled" }
   if (opts.maxTokens) body.max_tokens = opts.maxTokens
   if (opts.temperature !== undefined) body.temperature = opts.temperature
-  const apiKey = config.llmApiKey
+  const apiKey = opts.apiKey
   if (!apiKey) throw new Error("未配置模型接口密钥")
   const baseUrl = config.llmBaseUrl.replace(/\/$/, "")
   const signals = [AbortSignal.timeout(opts.timeoutMs ?? 120_000)]
@@ -121,10 +123,25 @@ function buildRequest(messages: ChatMessage[], opts: CompletionOptions) {
   })
 }
 
-async function ensureOk(res: Response) {
+// 学生自己的 key 出的错：直接告诉他（见 userFacingError），不悄悄换回学校的 key
+export class OwnKeyError extends Error {}
+
+const KEY_HINT = "可以在右上角“我的 AI key”里换一个，或者删掉 key 改用学校的"
+
+async function ensureOk(res: Response, ownKey: boolean) {
   if (res.ok) return
   const text = await res.text().catch(() => "")
+  if (ownKey && (res.status === 401 || res.status === 403)) {
+    throw new OwnKeyError(`你填的 DeepSeek key 用不了（可能填错了或已经删掉），${KEY_HINT}`)
+  }
+  if (ownKey && res.status === 402) throw new OwnKeyError(`你的 DeepSeek 余额不足，充值后再试；${KEY_HINT}`)
   throw new Error(`Error code: ${res.status} - ${text.slice(0, 500)}`)
+}
+
+// 填了自己 key 的人用自己的，其余用学校的
+function keyFor(tag: UsageTag) {
+  const own = tag.userId ? userKeyOf(tag.userId) : null
+  return { apiKey: own ?? config.llmApiKey, tag: { ...tag, ownKey: !!own } }
 }
 
 // 读取 OpenAI 兼容接口的 SSE 流，逐段产出文本
@@ -146,14 +163,16 @@ async function* streamCompletion(
   }
   const signals = [idle.signal]
   if (signal) signals.push(signal)
+  const key = keyFor(usage)
   try {
     const res = await buildRequest(messages, {
+      apiKey: key.apiKey,
       stream: true,
       thinking,
       signal: AbortSignal.any(signals),
       timeoutMs: STREAM_MAX_MS,
     })
-    await ensureOk(res)
+    await ensureOk(res, key.tag.ownKey)
     if (!res.body) return
     const decoder = new TextDecoder()
     let buffer = ""
@@ -168,7 +187,7 @@ async function* streamCompletion(
         if (json.error) throw new Error(json.error.message ?? JSON.stringify(json.error))
         // 只有最后一块的 usage 不是 null
         if (json.usage) {
-          const recorded = recordUsage(usage, json.usage)
+          const recorded = recordUsage(key.tag, json.usage)
           if (recorded) onUsage?.(recorded)
         }
         // 思考阶段只有 delta.reasoning_content，不发给学生（它也会重置空闲计时）
@@ -209,6 +228,7 @@ export function trimHistory(history: ChatMessage[]): ChatMessage[] {
 
 // 给学生看的错误：不把模型接口的原始返回（可能带接口细节）原样发出去，完整信息写日志
 export function userFacingError(e: unknown) {
+  if (e instanceof OwnKeyError) return e.message
   console.error("LLM request failed:", e)
   const message = e instanceof Error ? e.message : String(e)
   if (message === "模型响应超时" || (e instanceof Error && e.name === "TimeoutError")) {
@@ -341,16 +361,18 @@ export async function complete(
   messages: ChatMessage[],
   opts: { usage: UsageTag; thinking?: boolean; maxTokens?: number; temperature?: number; timeoutMs?: number },
 ): Promise<string> {
+  const key = keyFor(opts.usage)
   const res = await buildRequest(messages, {
+    apiKey: key.apiKey,
     stream: false,
     thinking: opts.thinking,
     maxTokens: opts.maxTokens,
     temperature: opts.temperature,
     timeoutMs: opts.timeoutMs,
   })
-  await ensureOk(res)
+  await ensureOk(res, key.tag.ownKey)
   const json: any = await res.json()
-  if (json.usage) recordUsage(opts.usage, json.usage)
+  if (json.usage) recordUsage(key.tag, json.usage)
   return json.choices?.[0]?.message?.content ?? ""
 }
 
