@@ -1,4 +1,5 @@
 import type { Server, ServerWebSocket, WebSocketHandler } from "bun"
+import { config } from "./config"
 import { all, get, run } from "./db"
 import { isStaff, userFromAccessToken, type User } from "./auth"
 import { roomClose, roomMessage, roomOpen } from "./gameRooms"
@@ -19,6 +20,7 @@ import {
   type ChatMessage,
 } from "./services/llm"
 import { classifyMessage, inBackground } from "./services/classifier"
+import { linkUsageToMessage, messageCosts, type RecordedUsage } from "./services/usage"
 
 // room：游戏联机的房间（gameRooms.ts），不和 AI 打交道
 type Kind = "prompt" | "guidance" | "room"
@@ -95,6 +97,8 @@ export async function upgrade(
   return ok ? undefined : new Response("Upgrade failed", { status: 400 })
 }
 
+const costOut = (amount: number) => ({ amount: Math.round(amount * 10000) / 10000, currency: config.llmCurrency })
+
 function send(ws: WS, data: unknown) {
   if (!ws.data.closed) ws.send(JSON.stringify(data))
 }
@@ -153,6 +157,8 @@ async function handlePrompt(ws: WS, data: any) {
       content: m.role === "assistant" && !m.content ? codeAsMarkdown(m) : m.content,
     }))
     let full: string
+    // 回调里赋值，写成 as 免得 TS 认定它一直是 null
+    let usage = null as RecordedUsage | null
     try {
       const brief = challengeBrief(ws.data.taskId)
       const game = get<{ task_type: string }>(`SELECT task_type FROM tasks WHERE id = $id`, {
@@ -160,6 +166,7 @@ async function handlePrompt(ws: WS, data: any) {
       })?.task_type === "game"
       full = await streamToClient(ws, streamChat(history, {
           usage: { userId: ws.data.user.id, taskId: ws.data.taskId },
+          onUsage: (u) => (usage = u),
           signal: ws.data.abort.signal,
           brief,
           game,
@@ -180,12 +187,19 @@ async function handlePrompt(ws: WS, data: any) {
       code_css: code.css,
       code_js: code.js,
     })
+    if (usage) linkUsageToMessage(usage.id, messageId)
     // 有了回复，这条提问才留下来；在后台打 L1–L6 层级
     inBackground(classifyMessage(userMessageId))
     ws.data.pendingUserMessageId = null
     // 只回答问题、没给代码的回复不是新版本；发 null，免得工作台把网页清空
     const hasCode = !!(code.html || code.css || code.js)
-    send(ws, { type: "complete", code: hasCode ? code : null, message_id: messageId })
+    send(ws, {
+      type: "complete",
+      code: hasCode ? code : null,
+      message_id: messageId,
+      // 这次花了多少钱；收不到用量时是 null
+      cost: usage ? costOut(usage.cost) : null,
+    })
   } finally {
     dropPendingUserMessage(ws)
   }
@@ -266,10 +280,12 @@ export const websocket: WebSocketHandler<WsData> = {
       send(ws, { type: "init", messages: [] })
       return
     }
+    const history = conversationHistory(d.conversationId)
+    const costs = messageCosts(history.filter((m) => m.role === "assistant").map((m) => m.id))
     send(ws, {
       type: "init",
       conversation_id: d.conversationId,
-      messages: conversationHistory(d.conversationId).map((m) => ({
+      messages: history.map((m) => ({
         id: m.id,
         role: m.role,
         source: m.source,
@@ -277,6 +293,7 @@ export const websocket: WebSocketHandler<WsData> = {
         code:
           m.role === "assistant" ? { html: m.code_html, css: m.code_css, js: m.code_js } : null,
         submitted: m.role === "assistant" ? m.submission_id !== null : null,
+        cost: costs.has(m.id) ? costOut(costs.get(m.id)!) : null,
         created: m.created,
       })),
     })

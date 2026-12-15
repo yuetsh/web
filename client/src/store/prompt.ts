@@ -10,6 +10,8 @@ export interface PromptMessage {
   created?: string
   // conversation：AI 对话；edit：学生手改；manual：粘贴外部 AI 的代码
   source?: string
+  // 这次 AI 回复花了多少钱；以前的回复和没收到用量的是 null
+  cost?: { amount: number; currency: string } | null
 }
 
 type CodeOut = { html: string | null; css: string | null; js: string | null }
@@ -58,6 +60,7 @@ function onMessage(data: any) {
       code: data.code,
       submitted: false,
       source: "conversation",
+      cost: data.cost ?? null,
     })
     streamingContent.value = ""
     if (data.code) _codeSink?.(data.code, data.message_id, "complete")

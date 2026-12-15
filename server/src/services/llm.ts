@@ -1,6 +1,6 @@
 import { config } from "../config"
 import { GAME_ASSET_LIST } from "./gameAssets"
-import { recordUsage, type UsageTag } from "./usage"
+import { recordUsage, type RecordedUsage, type UsageTag } from "./usage"
 
 // AI 回复里的说明是学生唯一会读的文字，用它引导学生想下一步：
 // “我替你定的”指出学生没说、AI 自己拿的主意，学生看了才会说“不要这样，因为……”；“想一想”只问不答
@@ -130,7 +130,12 @@ async function ensureOk(res: Response) {
 // 读取 OpenAI 兼容接口的 SSE 流，逐段产出文本
 async function* streamCompletion(
   messages: ChatMessage[],
-  { thinking, signal, usage }: { thinking?: boolean; signal?: AbortSignal; usage: UsageTag },
+  {
+    thinking,
+    signal,
+    usage,
+    onUsage,
+  }: { thinking?: boolean; signal?: AbortSignal; usage: UsageTag; onUsage?: (u: RecordedUsage) => void },
 ): AsyncGenerator<string> {
   // 带思考的模型生成整页代码可能超过两分钟，只要一直有数据就不该中断
   const idle = new AbortController()
@@ -162,7 +167,10 @@ async function* streamCompletion(
         const json = JSON.parse(data)
         if (json.error) throw new Error(json.error.message ?? JSON.stringify(json.error))
         // 只有最后一块的 usage 不是 null
-        if (json.usage) recordUsage(usage, json.usage)
+        if (json.usage) {
+          const recorded = recordUsage(usage, json.usage)
+          if (recorded) onUsage?.(recorded)
+        }
         // 思考阶段只有 delta.reasoning_content，不发给学生（它也会重置空闲计时）
         const content = json.choices?.[0]?.delta?.content
         if (content) yield content
@@ -297,6 +305,8 @@ export function streamChat(
   history: ChatMessage[],
   opts: {
     usage: Omit<UsageTag, "purpose">
+    // 记下这次用量后回调（id 和花费），对话里显示这次花了多少
+    onUsage?: (u: RecordedUsage) => void
     signal?: AbortSignal
     brief?: string | null
     game?: boolean
@@ -309,6 +319,7 @@ export function streamChat(
     thinking: true,
     signal,
     usage: { ...opts.usage, purpose: "chat" },
+    onUsage: opts.onUsage,
   })
 }
 

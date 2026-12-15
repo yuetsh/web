@@ -5,6 +5,7 @@ import { config } from "../src/config"
 import { all, run } from "../src/db"
 import { upgrade, websocket, type WsData } from "../src/ws"
 import { MAX_DATA_CHARS, MAX_PER_SECOND, SILENT_MS, dropSilent, resetRooms } from "../src/gameRooms"
+import { isPeak } from "../src/services/usage"
 import { client, freshDb, makeTask, makeUser } from "./helpers"
 
 // 假的模型接口：每段之间停一下，方便测试中途断开
@@ -127,10 +128,18 @@ describe("WebSocket 代码生成", () => {
     expect(streamed).toBe(PIECES.join(""))
     expect(all(`SELECT role FROM messages ORDER BY id`).map((m) => m.role)).toEqual(["user", "assistant"])
     expect(lastRequest.stream_options).toEqual({ include_usage: true })
+    // 600 × 0.04 + 400 × 2 + 2000 × 8 = 16824 元 / 百万 token；空闲时段半价
+    const expected = Math.round((isPeak(new Date()) ? 0.016824 : 0.008412) * 10000) / 10000
+    expect(done.cost).toEqual({ amount: expected, currency: "¥" })
     expect(all(`SELECT purpose, task_id, cache_hit, cache_miss, output, reasoning FROM llm_usage WHERE purpose = 'chat'`)).toEqual([
       { purpose: "chat", task_id: task, cache_hit: 600, cache_miss: 400, output: 2000, reasoning: 1500 },
     ])
     c.ws.close()
+    // 重新打开，之前的回复也带着花费
+    const again = (await connect(`/ws/prompt/${task}?token=${token}`))!
+    const init = await again.next("init")
+    expect(init.messages.map((m: any) => m.cost)).toEqual([null, { amount: expected, currency: "¥" }])
+    again.ws.close()
   })
 
   test("回复完后在后台给提问打层级", async () => {

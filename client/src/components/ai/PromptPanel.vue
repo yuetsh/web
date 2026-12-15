@@ -42,9 +42,12 @@
               v-html="renderContent(pair.assistantMsg)"
             ></div>
           </template>
-          <div v-if="versionOf(pair.assistantMsg)" class="version-line">
-            <span class="version-chip">v{{ versionOf(pair.assistantMsg) }}</span>
+          <div v-if="versionOf(pair.assistantMsg) || pair.assistantMsg.cost" class="version-line">
+            <span v-if="versionOf(pair.assistantMsg)" class="version-chip">v{{ versionOf(pair.assistantMsg) }}</span>
             <span v-if="pair.assistantMsg.submitted">已提交</span>
+            <span v-if="pair.assistantMsg.cost" class="cost" title="按 DeepSeek 峰谷价格估算">
+              这次花了 {{ pair.assistantMsg.cost.currency }}{{ pair.assistantMsg.cost.amount.toFixed(4) }}
+            </span>
           </div>
         </div>
       </div>
@@ -434,6 +437,11 @@ watch([() => messages.value.length, streamingContent], () => {
   margin-top: 6px;
   font-size: 12px;
   color: var(--wp-muted);
+}
+
+.version-line .cost {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
 }
 
 .version-chip {

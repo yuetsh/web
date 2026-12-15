@@ -22,14 +22,40 @@ export function isPeak(date: Date) {
   return (h >= 1 && h < 4) || (h >= 6 && h < 10)
 }
 
-// 记一次调用；后台分类时任务或人可能刚被删掉：查不到就记成 NULL，钱照样记上
-export function recordUsage(tag: UsageTag, usage: any) {
+interface Tokens {
+  peak: number | boolean
+  cache_hit: number
+  cache_miss: number
+  output: number
+}
+
+// 一次调用花了多少（元），和 usageSummary 里的 SQL 算法一样
+export function costOf(t: Tokens) {
+  const p = config.llmPrice
+  const raw = (t.cache_hit * p.cacheHit + t.cache_miss * p.cacheMiss + t.output * p.output) / 1_000_000
+  return t.peak ? raw : raw * config.llmOffpeakFactor
+}
+
+export interface RecordedUsage {
+  id: number
+  cost: number
+}
+
+// 记一次调用，返回这行的 id 和花费；记失败返回 null
+// 后台分类时任务或人可能刚被删掉：查不到就记成 NULL，钱照样记上
+export function recordUsage(tag: UsageTag, usage: any): RecordedUsage | null {
   try {
     const prompt = Number(usage?.prompt_tokens) || 0
     const hit = Number(usage?.prompt_cache_hit_tokens ?? usage?.prompt_tokens_details?.cached_tokens) || 0
     const miss = Number(usage?.prompt_cache_miss_tokens ?? prompt - hit) || 0
     const created = now()
-    run(
+    const row = {
+      peak: isPeak(new Date(created)),
+      cache_hit: hit,
+      cache_miss: miss,
+      output: Number(usage?.completion_tokens) || 0,
+    }
+    const res = run(
       `INSERT INTO llm_usage (created, user_id, task_id, purpose, model, peak, cache_hit, cache_miss, output, reasoning)
        VALUES ($created, (SELECT id FROM users WHERE id = $user_id), (SELECT id FROM tasks WHERE id = $task_id),
          $purpose, $model, $peak, $hit, $miss, $output, $reasoning)`,
@@ -39,17 +65,36 @@ export function recordUsage(tag: UsageTag, usage: any) {
         task_id: tag.taskId ?? null,
         purpose: tag.purpose,
         model: config.llmModel,
-        peak: isPeak(new Date(created)),
+        peak: row.peak,
         hit,
         miss,
-        output: Number(usage?.completion_tokens) || 0,
+        output: row.output,
         reasoning: Number(usage?.completion_tokens_details?.reasoning_tokens) || 0,
       },
     )
+    return { id: Number(res.lastInsertRowid), cost: costOf(row) }
   } catch (e) {
     // 记账失败不能影响学生用 AI
     console.error("record llm usage failed:", e)
+    return null
   }
+}
+
+// 对话里每条 AI 回复花了多少：message_id → 元
+export function messageCosts(messageIds: number[]) {
+  const map = new Map<number, number>()
+  if (!messageIds.length) return map
+  // id 都是查出来的整数，可以直接拼进 SQL
+  const rows = all<Tokens & { message_id: number }>(
+    `SELECT message_id, peak, cache_hit, cache_miss, output FROM llm_usage
+     WHERE message_id IN (${messageIds.join(",")})`,
+  )
+  for (const r of rows) map.set(r.message_id, (map.get(r.message_id) ?? 0) + costOf(r))
+  return map
+}
+
+export function linkUsageToMessage(usageId: number, messageId: number) {
+  run(`UPDATE llm_usage SET message_id = $message_id WHERE id = $id`, { message_id: messageId, id: usageId })
 }
 
 // ── 统计 ──────────────────────────────────────────────────────────────────────
