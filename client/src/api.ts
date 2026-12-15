@@ -36,6 +36,8 @@ import type {
   GameReport,
   GameTag,
   GameTakedown,
+  GameAdminItem,
+  GameStatus,
   GameWorkspace,
   MyGame,
   CoinLedgerItem,
@@ -780,6 +782,16 @@ export const Game = {
 
   async resolveReport(id: number) {
     return (await http.post(`/game/admin/reports/${id}/resolve`)).data
+  },
+
+  async adminGames(params: {
+    status?: GameStatus
+    classname?: string
+    search?: string
+    page?: number
+    page_size?: number
+  }): Promise<{ items: GameAdminItem[]; count: number }> {
+    return (await http.get("/game/admin/games", { params })).data
   },
 
   async takedowns(): Promise<GameTakedown[]> {

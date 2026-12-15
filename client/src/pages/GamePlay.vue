@@ -18,6 +18,7 @@
               已被老师下架，只有作者和老师看得到：{{ game.takedown_reason }}
               <span v-if="game.appeal_at">（作者已申请重新上架）</span>
             </template>
+            <template v-else-if="game.draft_code">还没发布，只有作者和老师看得到；这里是作者工作台里的当前代码</template>
             <template v-else>还没发布，只有作者和老师看得到</template>
           </div>
 

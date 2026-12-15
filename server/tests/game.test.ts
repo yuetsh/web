@@ -252,6 +252,41 @@ describe("游戏：老师管理", () => {
     expect(actions).toEqual(["restore", "take_down"])
   })
 
+  test("全部游戏列表含草稿，能按班级、状态、名称筛；老师打开草稿看到工作台代码", async () => {
+    const aliceId = makeUser("alice", "normal", "一班")
+    const bobId = makeUser("bob", "normal", "二班")
+    makeUser("teacher", "admin")
+    const [alice, bob, teacher] = await Promise.all([client("alice"), client("bob"), client("teacher")])
+    const a = await newGame(alice, aliceId, "接金币")
+    const b = await newGame(bob, bobId, "迷宫探险")
+    await publish(alice, a.display, a.messageId)
+    await bob("PUT", `/api/game/${b.display}/code`, { js: "new Phaser.Game({ draft: true })" })
+
+    expect((await alice("GET", "/api/game/admin/games")).status).toBe(403)
+    const list = await teacher("GET", "/api/game/admin/games")
+    expect(list.json.count).toBe(2)
+    // 最近改过的在前
+    expect(list.json.items.map((g: any) => [g.title, g.author, g.classname, g.status])).toEqual([
+      ["迷宫探险", "bob", "二班", "draft"],
+      ["接金币", "alice", "一班", "listed"],
+    ])
+    const titles = async (qs: string) =>
+      (await teacher("GET", `/api/game/admin/games?${qs}`)).json.items.map((g: any) => g.title)
+    expect(await titles("status=draft")).toEqual(["迷宫探险"])
+    expect(await titles(`classname=${encodeURIComponent("一班")}`)).toEqual(["接金币"])
+    expect(await titles(`search=${encodeURIComponent("迷宫")}`)).toEqual(["迷宫探险"])
+    expect(await titles("search=alice")).toEqual(["接金币"])
+
+    const draft = (await teacher("GET", `/api/game/${b.display}`)).json
+    expect(draft.draft_code).toBe(true)
+    expect(draft.code.js).toBe("new Phaser.Game({ draft: true })")
+    // 作者自己看草稿还是“还没有发布的版本”，别人看不到
+    expect((await bob("GET", `/api/game/${b.display}`)).json).toMatchObject({ code: null, draft_code: false })
+    expect((await alice("GET", `/api/game/${b.display}`)).status).toBe(404)
+    // 发布过的照旧是发布的代码
+    expect((await teacher("GET", `/api/game/${a.display}`)).json.draft_code).toBe(false)
+  })
+
   test("推荐和徽章", async () => {
     const aliceId = makeUser("alice")
     makeUser("teacher", "admin")

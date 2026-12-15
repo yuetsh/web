@@ -2,10 +2,14 @@
   <div class="game-manage">
     <header class="head">
       <h2>游戏管理</h2>
-      <p class="sub">处理同学的举报、被下架和申请重新上架的游戏，看学生的金币；下架、恢复、删留言都会记进操作记录</p>
+      <p class="sub">看全部学生的游戏（含没发布的），处理同学的举报、被下架和申请重新上架的游戏，看学生的金币；下架、恢复、删留言都会记进操作记录</p>
     </header>
 
     <n-tabs v-model:value="tab" type="line" animated @update:value="loadTab">
+      <n-tab-pane name="games" tab="全部游戏" display-directive="show:lazy">
+        <GameAdminList />
+      </n-tab-pane>
+
       <n-tab-pane name="reports" :tab="`举报${summary.pending_reports ? `（${summary.pending_reports}）` : ''}`">
         <n-flex justify="end" style="margin-bottom: 8px">
           <n-radio-group v-model:value="reportStatus" size="small" @update:value="loadReports(1)">
@@ -75,6 +79,7 @@ import { RouterLink } from "vue-router"
 import { NButton, NFlex, useMessage, type DataTableColumns } from "naive-ui"
 import { Game } from "../api"
 import CoinAdmin from "../components/game/CoinAdmin.vue"
+import GameAdminList from "../components/game/GameAdminList.vue"
 import { gameSummary, refreshGameSummary } from "../store/gameSummary"
 import { parseTime } from "../utils/helper"
 import type { GameLogItem, GameReport, GameTakedown } from "../utils/type"
@@ -93,7 +98,7 @@ const PAGE_SIZE = 20
 
 const message = useMessage()
 const summary = gameSummary
-const tab = ref<"reports" | "takedowns" | "coins" | "log">("reports")
+const tab = ref<"games" | "reports" | "takedowns" | "coins" | "log">("games")
 const loading = ref(false)
 
 const gameLink = (display: number | null, title: string) =>
@@ -255,7 +260,6 @@ function loadTab(name: string) {
 }
 
 onMounted(() => {
-  loadReports(1)
   refreshGameSummary()
 })
 </script>

@@ -322,6 +322,51 @@ game.get("/admin/summary", (c) => {
   return c.json({ pending_reports: reports, appeals })
 })
 
+// 全部游戏（含没发布的草稿），按最近改动排；可按班级、状态、名称 / 作者筛
+game.get("/admin/games", (c) => {
+  requireAdmin(c)
+  const q = query(
+    c,
+    pageQuery.extend({
+      status: qs.opt(z.enum(["draft", "listed", "taken_down"])),
+      classname: qs.opt(z.string()),
+      search: qs.opt(z.string().trim()),
+    }),
+  )
+  const { limit, offset } = pageWindow(q)
+  const where = ["t.task_type = 'game'"]
+  const params: Record<string, unknown> = {}
+  if (q.status) {
+    where.push("g.status = $status")
+    params.status = q.status
+  }
+  if (q.classname) {
+    where.push("u.classname = $classname")
+    params.classname = q.classname
+  }
+  if (q.search) {
+    where.push("(instr(t.title, $search) > 0 OR instr(u.username, $search) > 0)")
+    params.search = q.search
+  }
+  const whereSql = where.join(" AND ")
+  const count = get<{ n: number }>(`SELECT COUNT(*) AS n ${GAME_FROM} WHERE ${whereSql}`, params)!.n
+  const rows = all<GameRow & { classname: string }>(
+    `SELECT ${GAME_COLUMNS}, u.classname ${GAME_FROM} WHERE ${whereSql}
+     ORDER BY t.modified DESC, t.id DESC LIMIT $limit OFFSET $offset`,
+    { ...params, limit, offset },
+  )
+  const tags = tagsOf(rows.map((r) => r.id))
+  return c.json({
+    items: rows.map((r) => ({
+      ...cardOut(r, tags.get(r.id) ?? [], true),
+      classname: r.classname,
+      status: r.status,
+      modified: r.modified,
+    })),
+    count,
+  })
+})
+
 game.get("/admin/reports", (c) => {
   requireAdmin(c)
   const q = query(c, pageQuery.extend({ status: qs.opt(z.enum(["pending", "all"])).default("pending") }))
@@ -704,12 +749,14 @@ game.get("/:display", (c) => {
     { id: g.id },
   )
   const latest = releases[0]
+  type Code = { html: string | null; css: string | null; js: string | null }
+  // 还没发布过的，老师看到的是作者工作台里的当前代码
+  const draftCode = !latest && isStaff(user) && !isOwner(user, g)
   const code = latest
-    ? get<{ html: string | null; css: string | null; js: string | null }>(
-        `SELECT html, css, js FROM game_release_code WHERE release_id = $id`,
-        { id: latest.id },
-      )
-    : null
+    ? get<Code>(`SELECT html, css, js FROM game_release_code WHERE release_id = $id`, { id: latest.id })
+    : draftCode
+      ? get<Code>(`SELECT html, css, js FROM tasks WHERE id = $id`, { id: g.id })
+      : null
   const mine = latest
     ? get<{ stars: number; comment: string | null }>(
         `SELECT stars, comment FROM game_ratings WHERE release_id = $rid AND user_id = $uid`,
@@ -741,6 +788,7 @@ game.get("/:display", (c) => {
       { id: g.id },
     ).map((b) => ({ key: b.badge, label: BADGES[b.badge] ?? b.badge, auto: b.awarded_by === null })),
     code,
+    draft_code: draftCode,
     my_rating: mine,
     played,
   })

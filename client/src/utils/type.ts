@@ -521,6 +521,12 @@ export interface GameLeaderItem extends GameCard {
   new_players: number
 }
 
+export interface GameAdminItem extends GameCard {
+  classname: string
+  status: GameStatus
+  modified: string
+}
+
 export interface GameTakedown extends GameCard {
   takedown_reason: string | null
   appeal_at: string | null
@@ -566,6 +572,8 @@ export interface GameDetail extends GameCard {
   // auto：达到门槛自动发的；否则是老师颁发的
   badges: { key: string; label: string; auto: boolean }[]
   code: GameCode | null
+  // 没发布过、老师在看：code 是作者工作台里的当前代码
+  draft_code: boolean
   my_rating: { stars: number; comment: string | null } | null
   played: boolean
 }
