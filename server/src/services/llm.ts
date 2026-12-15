@@ -1,5 +1,6 @@
 import { config } from "../config"
 import { GAME_ASSET_LIST } from "./gameAssets"
+import { recordUsage, type UsageTag } from "./usage"
 
 // AI 回复里的说明是学生唯一会读的文字，用它引导学生想下一步：
 // “我替你定的”指出学生没说、AI 自己拿的主意，学生看了才会说“不要这样，因为……”；“想一想”只问不答
@@ -99,6 +100,8 @@ function buildRequest(messages: ChatMessage[], opts: CompletionOptions) {
     messages,
     stream: opts.stream,
   }
+  // 流式时最后一块带上用量（记账用，见 services/usage.ts）
+  if (opts.stream) body.stream_options = { include_usage: true }
   if (opts.thinking !== undefined) body.thinking = { type: opts.thinking ? "enabled" : "disabled" }
   if (opts.maxTokens) body.max_tokens = opts.maxTokens
   if (opts.temperature !== undefined) body.temperature = opts.temperature
@@ -127,7 +130,7 @@ async function ensureOk(res: Response) {
 // 读取 OpenAI 兼容接口的 SSE 流，逐段产出文本
 async function* streamCompletion(
   messages: ChatMessage[],
-  { thinking, signal }: { thinking?: boolean; signal?: AbortSignal },
+  { thinking, signal, usage }: { thinking?: boolean; signal?: AbortSignal; usage: UsageTag },
 ): AsyncGenerator<string> {
   // 带思考的模型生成整页代码可能超过两分钟，只要一直有数据就不该中断
   const idle = new AbortController()
@@ -158,6 +161,8 @@ async function* streamCompletion(
         if (data === "[DONE]") return true
         const json = JSON.parse(data)
         if (json.error) throw new Error(json.error.message ?? JSON.stringify(json.error))
+        // 只有最后一块的 usage 不是 null
+        if (json.usage) recordUsage(usage, json.usage)
         // 思考阶段只有 delta.reasoning_content，不发给学生（它也会重置空闲计时）
         const content = json.choices?.[0]?.delta?.content
         if (content) yield content
@@ -290,29 +295,40 @@ export function gamePrompt() {
 // game 是游戏板块，用游戏的提示词
 export function streamChat(
   history: ChatMessage[],
-  signal?: AbortSignal,
-  brief?: string | null,
-  game = false,
+  opts: {
+    usage: Omit<UsageTag, "purpose">
+    signal?: AbortSignal
+    brief?: string | null
+    game?: boolean
+  },
 ) {
+  const { signal, brief, game } = opts
   const base = game ? gamePrompt() : SYSTEM_PROMPT
   const system = brief ? `${base}\n\n${BRIEF_RULES}\n\n${brief}` : base
   return streamCompletion([{ role: "system", content: system }, ...trimHistory(history)], {
     thinking: true,
     signal,
+    usage: { ...opts.usage, purpose: "chat" },
   })
 }
 
 // 引导只是简短追问，不用思考，回得快。context 是题目和学生之前的对话（见 guidanceContext）
-export function streamGuidance(history: ChatMessage[], context: string, signal?: AbortSignal) {
+export function streamGuidance(
+  history: ChatMessage[],
+  context: string,
+  usage: Omit<UsageTag, "purpose">,
+  signal?: AbortSignal,
+) {
   return streamCompletion([{ role: "system", content: `${GUIDANCE_SYSTEM_PROMPT}\n\n${context}` }, ...history], {
     thinking: false,
     signal,
+    usage: { ...usage, purpose: "guidance" },
   })
 }
 
 export async function complete(
   messages: ChatMessage[],
-  opts: { thinking?: boolean; maxTokens?: number; temperature?: number; timeoutMs?: number } = {},
+  opts: { usage: UsageTag; thinking?: boolean; maxTokens?: number; temperature?: number; timeoutMs?: number },
 ): Promise<string> {
   const res = await buildRequest(messages, {
     stream: false,
@@ -323,6 +339,7 @@ export async function complete(
   })
   await ensureOk(res)
   const json: any = await res.json()
+  if (json.usage) recordUsage(opts.usage, json.usage)
   return json.choices?.[0]?.message?.content ?? ""
 }
 

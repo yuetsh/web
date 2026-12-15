@@ -689,7 +689,13 @@ game.post("/:display/notes-draft", async (c) => {
           { role: "system", content: NOTES_PROMPT },
           { role: "user", content: changes.map((s) => `- ${s}`).join("\n") },
         ],
-        { thinking: false, maxTokens: 200, temperature: 0.3, timeoutMs: 30_000 },
+        {
+          usage: { purpose: "game_notes", userId: g.owner_id, taskId: g.id },
+          thinking: false,
+          maxTokens: 200,
+          temperature: 0.3,
+          timeoutMs: 30_000,
+        },
       )
       if (text.trim()) notes = clip(text.trim(), NOTES_MAX)
     } catch (e) {

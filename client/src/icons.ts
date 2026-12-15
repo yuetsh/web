@@ -49,6 +49,7 @@ import {
   Trophy,
   Undo2,
   Users,
+  Wallet,
   X,
 } from "lucide-vue-next"
 
@@ -88,6 +89,7 @@ const registry: Record<string, Component> = {
   swords: Swords,
   "trash-2": Trash2,
   users: Users,
+  wallet: Wallet,
   "graduation-cap": GraduationCap,
   camera: Camera,
   "eye-off": EyeOff,

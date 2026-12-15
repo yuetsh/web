@@ -104,6 +104,13 @@ const groups = computed(() =>
           names: ["user-manage"],
           show: roleSuper.value,
         },
+        {
+          label: "AI 花费",
+          icon: "lucide:wallet",
+          route: { name: "usage-stats" },
+          names: ["usage-stats"],
+          show: roleSuper.value,
+        },
       ],
     },
   ]

@@ -19,7 +19,10 @@ const llm = Bun.serve({
     const body: any = await req.json()
     if (!body.stream) {
       lastClassify = body
-      return Response.json({ choices: [{ message: { content: "3" } }] })
+      return Response.json({
+        choices: [{ message: { content: "3" } }],
+        usage: { prompt_tokens: 300, prompt_cache_hit_tokens: 100, prompt_cache_miss_tokens: 200, completion_tokens: 1 },
+      })
     }
     lastRequest = body
     const enc = new TextEncoder()
@@ -29,6 +32,15 @@ const llm = Bun.serve({
           ctrl.enqueue(enc.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: piece } }] })}\n\n`))
           await Bun.sleep(150)
         }
+        // 最后一块带用量，和 DeepSeek 一样
+        const usage = {
+          prompt_tokens: 1000,
+          prompt_cache_hit_tokens: 600,
+          prompt_cache_miss_tokens: 400,
+          completion_tokens: 2000,
+          completion_tokens_details: { reasoning_tokens: 1500 },
+        }
+        ctrl.enqueue(enc.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: "" }, finish_reason: "stop" }], usage })}\n\n`))
         ctrl.enqueue(enc.encode("data: [DONE]\n\n"))
         ctrl.close()
       },
@@ -114,6 +126,10 @@ describe("WebSocket 代码生成", () => {
     const streamed = c.msgs.filter((m) => m.type === "stream").map((m) => m.content).join("")
     expect(streamed).toBe(PIECES.join(""))
     expect(all(`SELECT role FROM messages ORDER BY id`).map((m) => m.role)).toEqual(["user", "assistant"])
+    expect(lastRequest.stream_options).toEqual({ include_usage: true })
+    expect(all(`SELECT purpose, task_id, cache_hit, cache_miss, output, reasoning FROM llm_usage WHERE purpose = 'chat'`)).toEqual([
+      { purpose: "chat", task_id: task, cache_hit: 600, cache_miss: 400, output: 2000, reasoning: 1500 },
+    ])
     c.ws.close()
   })
 
@@ -127,6 +143,10 @@ describe("WebSocket 代码生成", () => {
     for (let i = 0; i < 50 && level() == null; i++) await Bun.sleep(20)
     expect(level()).toBe(3)
     expect(lastClassify.thinking).toEqual({ type: "disabled" })
+    // 上一个测试在后台的分类可能晚到，多记一行
+    expect(all(`SELECT task_id, cache_hit, cache_miss, output FROM llm_usage WHERE purpose = 'classify'`)).toContainEqual(
+      { task_id: task, cache_hit: 100, cache_miss: 200, output: 1 },
+    )
     c.ws.close()
   })
 

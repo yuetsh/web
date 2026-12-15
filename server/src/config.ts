@@ -5,6 +5,11 @@ const env = process.env
 
 export const DEV = env.ENV !== "production"
 
+function price(value: string | undefined, fallback: number) {
+  const n = Number(value)
+  return value && Number.isFinite(n) && n >= 0 ? n : fallback
+}
+
 export const config = {
   port: Number(env.PORT ?? 8000),
   dbPath: resolve(env.DB_PATH ?? "data/db.sqlite3"),
@@ -29,4 +34,13 @@ export const config = {
   llmApiKey: env.NODE_ENV === "test" ? "" : (env.LLM_API_KEY ?? ""),
   llmBaseUrl: env.LLM_BASE_URL ?? "https://api.deepseek.com",
   llmModel: env.LLM_MODEL ?? "deepseek-flash",
+  // 高峰时段每百万 token 的价格，单位元（默认是 deepseek-flash 的，见 DeepSeek 中文价格页）。
+  // 空闲时段（工作日北京时间 9–12、14–18 点以外）乘 llmOffpeakFactor，DeepSeek 是半价
+  llmPrice: {
+    cacheHit: price(env.LLM_PRICE_CACHE_HIT, 0.04),
+    cacheMiss: price(env.LLM_PRICE_CACHE_MISS, 2),
+    output: price(env.LLM_PRICE_OUTPUT, 8),
+  },
+  llmOffpeakFactor: price(env.LLM_OFFPEAK_FACTOR, 0.5),
+  llmCurrency: env.LLM_CURRENCY ?? "¥",
 }

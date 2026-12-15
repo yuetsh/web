@@ -621,3 +621,34 @@ export interface GameLogItem {
   reason: string
   created: string
 }
+
+// AI 花费（/api/usage）
+export type UsagePurpose = "chat" | "guidance" | "classify" | "game_notes"
+
+export interface UsageSums {
+  calls: number
+  cost: number
+  cache_hit: number
+  cache_miss: number
+  output: number
+  reasoning: number
+}
+
+export interface UsageSummary {
+  from: string
+  to: string
+  currency: string
+  // 高峰时段每百万 token，空闲时段乘 offpeak_factor
+  prices: { cacheHit: number; cacheMiss: number; output: number; offpeak_factor: number }
+  total: UsageSums & { peak_cost: number }
+  by_day: (UsageSums & { date: string })[]
+  by_purpose: (UsageSums & { purpose: UsagePurpose })[]
+  // classname 是 null：已删除的人和后台批量分类
+  by_class: (UsageSums & { classname: string | null })[]
+  by_user: (UsageSums & { username: string; classname: string })[]
+  by_task: (UsageSums & { task_type: string; display: number; title: string })[]
+}
+
+export type UsageBalance =
+  | { configured: false }
+  | { configured: true; available: boolean; balances: { currency: string; total: string }[] }

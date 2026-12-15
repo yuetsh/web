@@ -314,6 +314,29 @@ CREATE TABLE IF NOT EXISTS user_style (
   frame TEXT
 );
 
+-- AI 调用的用量（services/usage.ts）：每次调用一行，钱按配置的单价在查询时现算。
+-- 删学生、删任务不删记录（花掉的钱还在）。peak：DeepSeek 高峰时段（空闲时段半价）。
+-- own_key：用学生自己的 key（还没做，留着），不算老师的花费
+CREATE TABLE IF NOT EXISTS llm_usage (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created TEXT NOT NULL,
+  user_id INTEGER REFERENCES users (id) ON DELETE SET NULL,
+  task_id INTEGER REFERENCES tasks (id) ON DELETE SET NULL,
+  -- chat（生成代码）/ guidance（帮我写清楚）/ classify（提示词分类）/ game_notes（游戏更新说明）
+  purpose TEXT NOT NULL,
+  model TEXT NOT NULL,
+  peak INTEGER NOT NULL,
+  own_key INTEGER NOT NULL DEFAULT 0,
+  cache_hit INTEGER NOT NULL,
+  cache_miss INTEGER NOT NULL,
+  output INTEGER NOT NULL,
+  -- 思考用的 token，已经算在 output 里
+  reasoning INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS llm_usage_created ON llm_usage (created);
+CREATE INDEX IF NOT EXISTS llm_usage_user ON llm_usage (user_id) WHERE user_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS llm_usage_task ON llm_usage (task_id) WHERE task_id IS NOT NULL;
+
 -- 登录用 JWT：access token 不落库，refresh token 只存 sha256
 CREATE TABLE IF NOT EXISTS refresh_tokens (
   token_hash TEXT PRIMARY KEY,

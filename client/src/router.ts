@@ -131,6 +131,12 @@ const routes: RouteRecordRaw[] = [
         meta: { role: "super" },
       },
       {
+        path: "usage",
+        name: "usage-stats",
+        component: () => import("./pages/UsageStats.vue"),
+        meta: { role: "super" },
+      },
+      {
         path: "games",
         name: "game-manage",
         component: () => import("./pages/GameManage.vue"),

@@ -1,0 +1,167 @@
+import { config } from "../config"
+import { all, get, now, run } from "../db"
+
+// AI 调用的用量和花费。token 数是 DeepSeek 每次返回的 usage，钱 = token × 配置里的单价（空闲时段乘 llmOffpeakFactor），
+// 在查询时现算，改了单价历史记录也按新价格算。中途停掉的请求收不到 usage，记不到
+
+export const PURPOSES = ["chat", "guidance", "classify", "game_notes"] as const
+export type Purpose = (typeof PURPOSES)[number]
+
+export interface UsageTag {
+  purpose: Purpose
+  userId?: number | null
+  taskId?: number | null
+}
+
+// DeepSeek 的高峰时段：周一到周五 UTC 01:00–04:00、06:00–10:00（北京时间 9–12 点、14–18 点）。
+// 节假日不算高峰，这里不管
+export function isPeak(date: Date) {
+  const day = date.getUTCDay()
+  if (day === 0 || day === 6) return false
+  const h = date.getUTCHours()
+  return (h >= 1 && h < 4) || (h >= 6 && h < 10)
+}
+
+// 记一次调用；后台分类时任务或人可能刚被删掉：查不到就记成 NULL，钱照样记上
+export function recordUsage(tag: UsageTag, usage: any) {
+  try {
+    const prompt = Number(usage?.prompt_tokens) || 0
+    const hit = Number(usage?.prompt_cache_hit_tokens ?? usage?.prompt_tokens_details?.cached_tokens) || 0
+    const miss = Number(usage?.prompt_cache_miss_tokens ?? prompt - hit) || 0
+    const created = now()
+    run(
+      `INSERT INTO llm_usage (created, user_id, task_id, purpose, model, peak, cache_hit, cache_miss, output, reasoning)
+       VALUES ($created, (SELECT id FROM users WHERE id = $user_id), (SELECT id FROM tasks WHERE id = $task_id),
+         $purpose, $model, $peak, $hit, $miss, $output, $reasoning)`,
+      {
+        created,
+        user_id: tag.userId ?? null,
+        task_id: tag.taskId ?? null,
+        purpose: tag.purpose,
+        model: config.llmModel,
+        peak: isPeak(new Date(created)),
+        hit,
+        miss,
+        output: Number(usage?.completion_tokens) || 0,
+        reasoning: Number(usage?.completion_tokens_details?.reasoning_tokens) || 0,
+      },
+    )
+  } catch (e) {
+    // 记账失败不能影响学生用 AI
+    console.error("record llm usage failed:", e)
+  }
+}
+
+// ── 统计 ──────────────────────────────────────────────────────────────────────
+
+const COST = `(u.cache_hit * $ph + u.cache_miss * $pm + u.output * $po)
+  * (CASE WHEN u.peak = 1 THEN 1 ELSE $of END) / 1000000.0`
+const SUMS = `COUNT(*) AS calls, SUM(${COST}) AS cost, SUM(u.cache_hit) AS cache_hit, SUM(u.cache_miss) AS cache_miss,
+  SUM(u.output) AS output, SUM(u.reasoning) AS reasoning`
+
+export interface Sums {
+  calls: number
+  cost: number
+  cache_hit: number
+  cache_miss: number
+  output: number
+  reasoning: number
+}
+
+const round = (n: number | null) => Math.round((n ?? 0) * 10000) / 10000
+function sums<T extends Sums>(row: T): T {
+  return {
+    ...row,
+    cost: round(row.cost),
+    cache_hit: row.cache_hit ?? 0,
+    cache_miss: row.cache_miss ?? 0,
+    output: row.output ?? 0,
+    reasoning: row.reasoning ?? 0,
+  }
+}
+
+// 北京时间的日期 YYYY-MM-DD → 那天 0 点的 UTC 时间
+const beijingStart = (date: string) => new Date(`${date}T00:00:00+08:00`).toISOString()
+const DAY_MS = 86_400_000
+
+// from / to 是北京时间的日期，含两头。只算老师的 key（own_key = 0）
+export function usageSummary(from: string, to: string) {
+  const params = {
+    from: beijingStart(from),
+    to: new Date(Date.parse(beijingStart(to)) + DAY_MS).toISOString(),
+    ph: config.llmPrice.cacheHit,
+    pm: config.llmPrice.cacheMiss,
+    po: config.llmPrice.output,
+    of: config.llmOffpeakFactor,
+  }
+  const where = `u.created >= $from AND u.created < $to AND u.own_key = 0`
+  const total = sums(
+    get<Sums & { peak_cost: number | null }>(
+      `SELECT ${SUMS}, SUM(CASE WHEN u.peak = 1 THEN ${COST} ELSE 0 END) AS peak_cost FROM llm_usage u WHERE ${where}`,
+      params,
+    )!,
+  )
+  const byDay = all<Sums & { date: string }>(
+    `SELECT date(u.created, '+8 hours') AS date, ${SUMS} FROM llm_usage u WHERE ${where}
+     GROUP BY date ORDER BY date DESC`,
+    params,
+  ).map(sums)
+  const byPurpose = all<Sums & { purpose: Purpose }>(
+    `SELECT u.purpose, ${SUMS} FROM llm_usage u WHERE ${where} GROUP BY u.purpose ORDER BY cost DESC`,
+    params,
+  ).map(sums)
+  // 老师自己（没有班级）和已删除的人各算一组
+  const byClass = all<Sums & { classname: string | null }>(
+    `SELECT CASE WHEN us.id IS NULL THEN NULL ELSE us.classname END AS classname, ${SUMS}
+     FROM llm_usage u LEFT JOIN users us ON us.id = u.user_id WHERE ${where}
+     GROUP BY 1 ORDER BY cost DESC`,
+    params,
+  ).map(sums)
+  const byUser = all<Sums & { username: string | null; classname: string | null }>(
+    `SELECT us.username, us.classname, x.* FROM (
+       SELECT u.user_id, ${SUMS} FROM llm_usage u WHERE ${where} AND u.user_id IS NOT NULL
+       GROUP BY u.user_id ORDER BY cost DESC LIMIT 20
+     ) x JOIN users us ON us.id = x.user_id ORDER BY x.cost DESC`,
+    params,
+  ).map(({ user_id: _, ...r }: any) => sums(r))
+  const byTask = all<Sums & { task_type: string; display: number; title: string }>(
+    `SELECT t.task_type, t.display, t.title, x.* FROM (
+       SELECT u.task_id, ${SUMS} FROM llm_usage u WHERE ${where} AND u.task_id IS NOT NULL
+       GROUP BY u.task_id ORDER BY cost DESC LIMIT 20
+     ) x JOIN tasks t ON t.id = x.task_id ORDER BY x.cost DESC`,
+    params,
+  ).map(({ task_id: _, ...r }: any) => sums(r))
+  return {
+    currency: config.llmCurrency,
+    prices: { ...config.llmPrice, offpeak_factor: config.llmOffpeakFactor },
+    total: { ...total, peak_cost: round(total.peak_cost) },
+    by_day: byDay,
+    by_purpose: byPurpose,
+    by_class: byClass,
+    by_user: byUser,
+    by_task: byTask,
+  }
+}
+
+// DeepSeek 账户余额（GET /user/balance）；一分钟内重复打开页面不再去查
+let balanceCache: { at: number; value: unknown } | null = null
+export async function accountBalance() {
+  if (!config.llmApiKey) return { configured: false }
+  if (balanceCache && Date.now() - balanceCache.at < 60_000) return balanceCache.value
+  const res = await fetch(`${config.llmBaseUrl.replace(/\/$/, "")}/user/balance`, {
+    headers: { Authorization: `Bearer ${config.llmApiKey}` },
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (!res.ok) throw new Error(`查余额失败：${res.status}`)
+  const json: any = await res.json()
+  const value = {
+    configured: true,
+    available: !!json.is_available,
+    balances: (json.balance_infos ?? []).map((b: any) => ({
+      currency: String(b.currency),
+      total: String(b.total_balance),
+    })),
+  }
+  balanceCache = { at: Date.now(), value }
+  return value
+}

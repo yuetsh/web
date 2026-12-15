@@ -29,7 +29,7 @@ const PROMPT_CHARS = 1500
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-async function callLlm(content: string): Promise<number | null> {
+async function callLlm(content: string, usage: { userId: number | null; taskId: number | null }): Promise<number | null> {
   if (!llmConfigured()) return null
   try {
     const text = await complete(
@@ -38,7 +38,7 @@ async function callLlm(content: string): Promise<number | null> {
         { role: "user", content },
       ],
       // 只回一个数字，不用思考；关了思考 temperature 才生效，同一句提示词得到同一个层级
-      { thinking: false, maxTokens: 10, temperature: 0, timeoutMs: 30_000 },
+      { usage: { ...usage, purpose: "classify" }, thinking: false, maxTokens: 10, temperature: 0, timeoutMs: 30_000 },
     )
     const match = /[1-6]/.exec(text)
     if (!match) {
@@ -58,8 +58,9 @@ function clip(text: string) {
 
 // 发给模型的：题目要求、同一对话里上一轮的提问（引导对话只和引导对话比）、这一轮的提问
 function classifyInput(msg: { id: number; content: string; source: string; conversation_id: string; created: string }) {
-  const task = get<{ title: string; content: string }>(
-    `SELECT t.title, t.content FROM conversations c JOIN tasks t ON t.id = c.task_id WHERE c.id = $conv`,
+  const task = get<{ title: string; content: string; user_id: number; task_id: number }>(
+    `SELECT t.title, t.content, c.user_id, c.task_id FROM conversations c JOIN tasks t ON t.id = c.task_id
+     WHERE c.id = $conv`,
     { conv: msg.conversation_id },
   )
   const prev = get<{ content: string }>(
@@ -70,12 +71,13 @@ function classifyInput(msg: { id: number; content: string; source: string; conve
      ORDER BY created DESC, id DESC LIMIT 1`,
     { conv: msg.conversation_id, guidance: msg.source === "guidance", created: msg.created, id: msg.id },
   )
-  return [
+  const text = [
     `题目：${task?.title ?? "（未知）"}`,
     `题目要求：${task ? briefOf(task.content) : "（无）"}`,
     `上一轮提问：${prev ? clip(prev.content) : "（这是第一轮）"}`,
     `这一轮提问：${clip(msg.content)}`,
   ].join("\n\n")
+  return { text, usage: { userId: task?.user_id ?? null, taskId: task?.task_id ?? null } }
 }
 
 export async function classifyMessage(messageId: number): Promise<number | null> {
@@ -90,7 +92,8 @@ export async function classifyMessage(messageId: number): Promise<number | null>
     run(`UPDATE messages SET prompt_level = NULL WHERE id = $id`, { id: messageId })
     return null
   }
-  const level = await callLlm(classifyInput(msg))
+  const input = classifyInput(msg)
+  const level = await callLlm(input.text, input.usage)
   if (level !== null) {
     run(`UPDATE messages SET prompt_level = $level WHERE id = $id`, {
       level,

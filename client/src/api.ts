@@ -38,6 +38,8 @@ import type {
   GameTakedown,
   GameAdminItem,
   GameStatus,
+  UsageBalance,
+  UsageSummary,
   GameWorkspace,
   MyGame,
   CoinLedgerItem,
@@ -839,5 +841,15 @@ export const Coins = {
 
   async adjust(id: number, amount: number, reason: string): Promise<{ balance: number }> {
     return (await http.post(`/coins/users/${id}/adjust`, { amount, reason })).data
+  },
+}
+
+export const Usage = {
+  async summary(params: { from?: string; to?: string }): Promise<UsageSummary> {
+    return (await http.get("/usage/summary", { params })).data
+  },
+
+  async balance(): Promise<UsageBalance> {
+    return (await http.get("/usage/balance")).data
   },
 }

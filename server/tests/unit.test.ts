@@ -119,11 +119,11 @@ describe("streamChat", () => {
     Object.assign(config, { llmApiKey: "k", llmBaseUrl: `http://localhost:${server.port}` })
     try {
       let out = ""
-      for await (const s of streamChat([{ role: "user", content: "hi" }])) out += s
+      for await (const s of streamChat([{ role: "user", content: "hi" }], { usage: {} })) out += s
       expect(out).toBe("你好世界")
       expect(model).toBe(config.llmModel)
       expect(thinking).toEqual({ type: "enabled" })
-      for await (const _ of streamGuidance([{ role: "user", content: "hi" }], "题目：x"));
+      for await (const _ of streamGuidance([{ role: "user", content: "hi" }], "题目：x", {}));
       expect(thinking).toEqual({ type: "disabled" })
     } finally {
       Object.assign(config, saved)

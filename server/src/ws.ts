@@ -158,7 +158,12 @@ async function handlePrompt(ws: WS, data: any) {
       const game = get<{ task_type: string }>(`SELECT task_type FROM tasks WHERE id = $id`, {
         id: ws.data.taskId,
       })?.task_type === "game"
-      full = await streamToClient(ws, streamChat(history, ws.data.abort.signal, brief, game))
+      full = await streamToClient(ws, streamChat(history, {
+          usage: { userId: ws.data.user.id, taskId: ws.data.taskId },
+          signal: ws.data.abort.signal,
+          brief,
+          game,
+        }))
     } catch (e) {
       // 客户端自己断开导致的中止不算出错
       if (!ws.data.closed) send(ws, { type: "error", content: userFacingError(e) })
@@ -204,7 +209,12 @@ async function handleGuidance(ws: WS, data: any) {
       const context = guidanceContext(ws.data.conversationId, ws.data.taskId)
       full = await streamToClient(
         ws,
-        streamGuidance(ws.data.guidanceHistory, context, ws.data.abort.signal),
+        streamGuidance(
+          ws.data.guidanceHistory,
+          context,
+          { userId: ws.data.user.id, taskId: ws.data.taskId },
+          ws.data.abort.signal,
+        ),
       )
     } catch (e) {
       // 这条提问没有回复，留在上下文里会出现连续两条用户消息
