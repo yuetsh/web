@@ -84,6 +84,13 @@ export function recordUsage(tag: UsageTag, usage: any): RecordedUsage | null {
   }
 }
 
+// 返回给前端的一次花费：保留 4 位小数；estimated 是开始记账以前按聊天记录估算的
+export const costOut = (amount: number, estimated = false) => ({
+  amount: Math.round(amount * 10000) / 10000,
+  currency: config.llmCurrency,
+  estimated,
+})
+
 // 对话里每条 AI 回复花了多少：message_id → 元；estimated 是开始记账以前按聊天记录估的
 export function messageCosts(messageIds: number[]) {
   const map = new Map<number, { cost: number; estimated: boolean }>()

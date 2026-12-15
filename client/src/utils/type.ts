@@ -602,6 +602,8 @@ export interface GameReplayRound {
   css: string | null
   js: string | null
   version: number | null
+  // 这一轮 AI 回复花了多少钱；只有作者和老师拿得到
+  cost: { amount: number; currency: string; estimated: boolean } | null
 }
 
 export interface GameReport {

@@ -7,6 +7,7 @@ import { app } from "../src/app"
 import { config } from "../src/config"
 import { checkAllBadges } from "../src/services/gameBadges"
 import { createConversation, insertMessage } from "../src/services/prompt"
+import { linkUsageToMessage, recordUsage } from "../src/services/usage"
 import { client, freshDb, makeUser } from "./helpers"
 
 beforeEach(freshDb)
@@ -506,19 +507,33 @@ describe("游戏：对话、更新说明、成长回放、封面", () => {
     expect((await bob("POST", `/api/game/${display}/notes-draft`)).status).toBe(403)
   })
 
-  test("成长回放默认只有作者和老师能看，公开后别人也能看，标出发布的版本", async () => {
+  test("成长回放默认只有作者和老师能看，公开后别人也能看，标出发布的版本和每轮花费", async () => {
     const aliceId = makeUser("alice")
     makeUser("bob")
     makeUser("teacher", "admin")
     const [alice, bob, teacher] = await Promise.all([client("alice"), client("bob"), client("teacher")])
-    const { display, messageId } = await newGame(alice, aliceId)
+    const { display, taskId, messageId } = await newGame(alice, aliceId)
+    const usage = recordUsage(
+      { purpose: "chat", userId: aliceId, taskId },
+      { prompt_cache_hit_tokens: 0, prompt_cache_miss_tokens: 10_000, completion_tokens: 10_000 },
+    )!
+    linkUsageToMessage(usage.id, messageId)
     await publish(alice, display, messageId)
     expect((await bob("GET", `/api/game/${display}/replay`)).status).toBe(403)
     const replay = await teacher("GET", `/api/game/${display}/replay`)
     expect(replay.json.rounds).toHaveLength(1)
-    expect(replay.json.rounds[0]).toMatchObject({ question: "做一个接金币的游戏", version: 1 })
+    expect(replay.json.rounds[0]).toMatchObject({
+      question: "做一个接金币的游戏",
+      version: 1,
+      cost: { amount: Math.round(usage.cost * 10000) / 10000, currency: config.llmCurrency, estimated: false },
+    })
+    expect(usage.cost).toBeGreaterThan(0)
+    expect((await alice("GET", `/api/game/${display}/replay`)).json.rounds[0].cost).not.toBeNull()
     await alice("PUT", `/api/game/${display}/replay`, { public: true })
-    expect((await bob("GET", `/api/game/${display}/replay`)).status).toBe(200)
+    const pub = await bob("GET", `/api/game/${display}/replay`)
+    expect(pub.status).toBe(200)
+    // 花了多少钱只给作者和老师看
+    expect(pub.json.rounds[0].cost).toBeNull()
   })
 
   test("封面只收小图片，换封面删掉旧文件", async () => {

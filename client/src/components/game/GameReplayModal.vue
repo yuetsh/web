@@ -26,6 +26,13 @@
                   L{{ r.prompt_level }}
                 </span>
                 <span v-if="r.version" class="badge release">发布第 {{ r.version }} 版</span>
+                <span
+                  v-if="r.cost"
+                  class="cost"
+                  :title="r.cost.estimated ? '开始记账以前的回复，按聊天记录估算' : '按 DeepSeek 峰谷价格计算'"
+                >
+                  {{ r.cost.estimated ? "约" : "" }}花了 {{ r.cost.currency }}{{ r.cost.amount.toFixed(4) }}
+                </span>
               </span>
             </button>
           </li>
@@ -181,6 +188,13 @@ watch(
   color: var(--wp-muted);
   font-size: 11px;
   line-height: 18px;
+}
+
+.cost {
+  font-size: 11px;
+  line-height: 20px;
+  color: var(--wp-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .badge.release {

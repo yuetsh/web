@@ -25,6 +25,7 @@ import { earn, stylesOf, styleOf, type UserStyle } from "../services/coins"
 import { BADGES, TEACHER_BADGES, badgeCoins, checkPlayBadges, checkRatingBadges, checkReviewerBadge, type TeacherBadge } from "../services/gameBadges"
 import { complete, llmConfigured } from "../services/llm"
 import { buildPromptRounds, getActiveConversation, type MessageRow } from "../services/prompt"
+import { costOut, messageCosts } from "../services/usage"
 import { mediaPath } from "./files"
 
 // 游戏板块：游戏本体是 tasks 里 task_type = 'game' 的一行（和自由创作一样，对话和版本沿用 messages），
@@ -880,11 +881,20 @@ game.get("/:display/replay", (c) => {
       { id: g.id },
     ).map((r) => [r.message_id, r.version]),
   )
+  const rounds = buildPromptRounds(last)
+  // 每轮 AI 回复花了多少钱：只给作者和老师看，公开以后同学看不到
+  const costs = seesAll(user, g)
+    ? messageCosts(rounds.flatMap((r) => (r.assistant_msg_id ? [r.assistant_msg_id] : [])))
+    : null
   return c.json({
-    rounds: buildPromptRounds(last).map((r) => ({
-      ...r,
-      version: r.assistant_msg_id ? (released.get(r.assistant_msg_id) ?? null) : null,
-    })),
+    rounds: rounds.map((r) => {
+      const cost = r.assistant_msg_id ? costs?.get(r.assistant_msg_id) : undefined
+      return {
+        ...r,
+        version: r.assistant_msg_id ? (released.get(r.assistant_msg_id) ?? null) : null,
+        cost: cost ? costOut(cost.cost, cost.estimated) : null,
+      }
+    }),
   })
 })
 

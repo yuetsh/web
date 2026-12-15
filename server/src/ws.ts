@@ -1,5 +1,4 @@
 import type { Server, ServerWebSocket, WebSocketHandler } from "bun"
-import { config } from "./config"
 import { all, get, run } from "./db"
 import { isStaff, userFromAccessToken, type User } from "./auth"
 import { roomClose, roomMessage, roomOpen } from "./gameRooms"
@@ -20,7 +19,7 @@ import {
   type ChatMessage,
 } from "./services/llm"
 import { classifyMessage, inBackground } from "./services/classifier"
-import { linkUsageToMessage, messageCosts, type RecordedUsage } from "./services/usage"
+import { costOut, linkUsageToMessage, messageCosts, type RecordedUsage } from "./services/usage"
 
 // room：游戏联机的房间（gameRooms.ts），不和 AI 打交道
 type Kind = "prompt" | "guidance" | "room"
@@ -96,13 +95,6 @@ export async function upgrade(
   })
   return ok ? undefined : new Response("Upgrade failed", { status: 400 })
 }
-
-// estimated：开始记账以前的回复，花费是按聊天记录估的
-const costOut = (amount: number, estimated = false) => ({
-  amount: Math.round(amount * 10000) / 10000,
-  currency: config.llmCurrency,
-  estimated,
-})
 
 function send(ws: WS, data: unknown) {
   if (!ws.data.closed) ws.send(JSON.stringify(data))
