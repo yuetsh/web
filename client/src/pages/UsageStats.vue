@@ -188,8 +188,8 @@ const classColumns: DataTableColumns<UsageSummary["by_class"][number]> = [
   ...sumColumns(),
 ]
 const userColumns: DataTableColumns<UsageSummary["by_user"][number]> = [
-  { title: "学生", key: "username", width: 110 },
-  { title: "班级", key: "classname", width: 100 },
+  { title: "学生", key: "username", width: 140, ellipsis: { tooltip: true } },
+  { title: "班级", key: "classname", width: 100, ellipsis: { tooltip: true } },
   ...sumColumns(),
 ]
 const taskColumns: DataTableColumns<UsageSummary["by_task"][number]> = [

@@ -140,7 +140,7 @@ const reportColumns: DataTableColumns<GameReport> = [
   { title: "时间", key: "created", width: 110, render: (r) => time(r.created) },
   { title: "游戏", key: "game", render: (r) => gameLink(r.game.display, r.game.title) },
   { title: "状态", key: "status", width: 80, render: (r) => STATUS[r.game.status] },
-  { title: "举报人", key: "reporter", width: 100 },
+  { title: "举报人", key: "reporter", width: 140, ellipsis: { tooltip: true } },
   { title: "理由", key: "reason" },
   {
     title: "",
@@ -247,7 +247,7 @@ async function loadLog(page = logPagination.page) {
 
 const logColumns: DataTableColumns<GameLogItem> = [
   { title: "时间", key: "created", width: 110, render: (l) => time(l.created) },
-  { title: "老师", key: "actor", width: 100, render: (l) => l.actor ?? "（已删除）" },
+  { title: "老师", key: "actor", width: 100, ellipsis: { tooltip: true }, render: (l) => l.actor ?? "（已删除）" },
   { title: "操作", key: "action", width: 110, render: (l) => ACTIONS[l.action] ?? l.action },
   { title: "游戏", key: "game", render: (l) => gameLink(l.game.display, l.game.title) },
   { title: "原因 / 内容", key: "reason" },
