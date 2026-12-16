@@ -207,7 +207,7 @@ async function restore(g: GameTakedown) {
 
 const takedownColumns: DataTableColumns<GameTakedown> = [
   { title: "游戏", key: "title", render: (g) => gameLink(g.display, g.title) },
-  { title: "作者", key: "author", width: 100 },
+  { title: "作者", key: "author", width: 140, ellipsis: { tooltip: true } },
   { title: "下架原因", key: "takedown_reason" },
   {
     title: "申请重新上架",

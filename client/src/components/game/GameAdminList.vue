@@ -39,6 +39,7 @@
       size="small"
       remote
       :pagination="pagination"
+      :scroll-x="1000"
     />
   </div>
 </template>
@@ -92,21 +93,22 @@ const columns: DataTableColumns<GameAdminItem> = [
   {
     title: "游戏",
     key: "title",
+    minWidth: 160,
     render: (g) => h(RouterLink, { to: { name: "game", params: { display: g.display } }, target: "_blank" }, () => g.title),
   },
-  { title: "作者", key: "author", width: 100 },
-  { title: "班级", key: "classname", width: 100 },
+  { title: "作者", key: "author", width: 140, ellipsis: { tooltip: true } },
+  { title: "班级", key: "classname", width: 100, ellipsis: { tooltip: true } },
   { title: "状态", key: "status", width: 80, render: (g) => STATUS[g.status] },
   { title: "版本", key: "latest_version", width: 60, render: (g) => g.latest_version || "—" },
   { title: "玩过", key: "play_count", width: 60 },
   {
     title: "评分",
     key: "rating",
-    width: 90,
+    width: 120,
     render: (g) => (g.rating === null ? "—" : `${g.rating}（${g.rating_count} 人）`),
   },
-  { title: "最近发布", key: "last_published", width: 110, render: (g) => time(g.last_published) },
-  { title: "最近改动", key: "modified", width: 110, render: (g) => time(g.modified) },
+  { title: "最近发布", key: "last_published", width: 130, render: (g) => time(g.last_published) },
+  { title: "最近改动", key: "modified", width: 130, render: (g) => time(g.modified) },
 ]
 
 onMounted(async () => {
